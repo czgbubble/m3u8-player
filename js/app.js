@@ -2,15 +2,15 @@
  * Main UI controller for 追剧小站 (M3U8 Drama Player).
  */
 
-import { buildBookmarkletCode, buildUserscriptCode } from './bookmarklet.js?v=1.3.3';
+import { buildBookmarkletCode, buildUserscriptCode } from './bookmarklet.js?v=1.3.4';
 import {
   encodeShareCodeSync,
   normalizeIncomingPayload,
   parseManualImportText,
   parseSmartImportInput,
   readImportFromLocation,
-} from './codec.js?v=1.3.3';
-import { DramaPlayer } from './player.js?v=1.3.3';
+} from './codec.js?v=1.3.4';
+import { DramaPlayer } from './player.js?v=1.3.4';
 import {
   clearAllData,
   deleteShow,
@@ -27,7 +27,7 @@ import {
   saveSettings,
   updateShow,
   upsertShow,
-} from './storage.js?v=1.3.3';
+} from './storage.js?v=1.3.4';
 
 const DEMO_SHOW = {
   title: '演示剧集 · 多集断点续播体验',
@@ -714,12 +714,20 @@ async function importFromClipboard() {
     return;
   }
 
+  let clip = '';
   try {
-    const clip = (await navigator.clipboard.readText()).trim();
-    if (!clip) {
-      openPasteModal();
-      return;
-    }
+    clip = (await navigator.clipboard.readText()).trim();
+  } catch {
+    openPasteModal();
+    return;
+  }
+
+  if (!clip) {
+    openPasteModal();
+    return;
+  }
+
+  try {
     const parsed = await parseSmartImportInput(clip);
     if (!parsed) {
       openPasteModal(clip);
@@ -727,8 +735,9 @@ async function importFromClipboard() {
       return;
     }
     handleImportedPayload(parsed);
-  } catch {
+  } catch (err) {
     openPasteModal();
+    showToast(err.message || '分享码解析失败', 'error');
   }
 }
 
@@ -1066,11 +1075,15 @@ function bindEvents() {
   dom.pasteModal.addEventListener('click', (e) => {
     if (e.target === dom.pasteModal) closePasteModal();
   });
+  let pasteDebounceTimer = null;
   dom.pasteModalInput.addEventListener('input', () => {
-    const val = dom.pasteModalInput.value.trim();
-    if (/ZJ:[zj]:[A-Za-z0-9\-_]{16,}/.test(val)) {
-      submitPasteModalText(val);
-    }
+    clearTimeout(pasteDebounceTimer);
+    pasteDebounceTimer = window.setTimeout(() => {
+      const val = dom.pasteModalInput.value.trim();
+      if (/ZJ:[zj]:[A-Za-z0-9\-_+=]{16,}/.test(val.replace(/\s+/g, ''))) {
+        submitPasteModalText(val);
+      }
+    }, 150);
   });
   dom.pasteModalForm.addEventListener('submit', (e) => {
     e.preventDefault();

@@ -5,7 +5,7 @@
 
 function bytesToBase64Url(bytes) {
   let binary = '';
-  const chunk = 0x8000;
+  const chunk = 0x2000;
   for (let i = 0; i < bytes.length; i += chunk) {
     binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
   }
@@ -13,7 +13,15 @@ function bytesToBase64Url(bytes) {
 }
 
 function base64UrlToBytes(str) {
-  const padded = str.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((str.length + 3) % 4);
+  const clean = String(str || '')
+    .replace(/\s+/g, '')
+    .replace(/-/g, '+')
+    .replace(/_/g, '/')
+    .replace(/=+$/, '');
+  if (!clean || clean.length % 4 === 1 || /[^A-Za-z0-9+/]/.test(clean)) {
+    throw new Error('分享码格式无效或不完整，请回到原页面重新点「复制分享码」再粘贴');
+  }
+  const padded = clean + '==='.slice((clean.length + 3) % 4);
   const binary = atob(padded);
   const bytes = new Uint8Array(binary.length);
   for (let i = 0; i < binary.length; i++) {
@@ -359,8 +367,14 @@ export async function parseSmartImportInput(text, fallbackTitle = '', sourceName
   const trimmed = (text || '').trim();
   if (!trimmed) return null;
 
-  // Extract token from `ZJ:...` share code
-  const zjMatch = trimmed.match(/ZJ:([zj]:[A-Za-z0-9\-_]+)/);
+  // Give a clear hint if the user accidentally pasted the bookmarklet code instead of a Share Code
+  if (/^javascript:/i.test(trimmed)) {
+    throw new Error('你粘贴的是「书签代码」，不是剧集分享码。请先在剧集页点「复制分享码」再回来粘贴。');
+  }
+
+  // Strip whitespace/newlines so line-wrapped Share Codes from Notes/chat still decode cleanly
+  const noWs = trimmed.replace(/\s+/g, '');
+  const zjMatch = noWs.match(/ZJ:([zj]:[A-Za-z0-9\-_+=]+)/);
   if (zjMatch) {
     const raw = await decodePayload(zjMatch[1]);
     const normalized = normalizeIncomingPayload(raw);
@@ -368,8 +382,8 @@ export async function parseSmartImportInput(text, fallbackTitle = '', sourceName
     return normalized;
   }
 
-  // Extract token from a pasted URL containing `#import=...`
-  const hashMatch = trimmed.match(/[#&]import=([^&\s]+)/);
+  // Extract token from a pasted URL containing `#import=z:...` or `#import=j:...`
+  const hashMatch = trimmed.match(/[#&]import=([zj](?:%3A|:)[A-Za-z0-9\-_+=%]+)/i);
   if (hashMatch) {
     const raw = await decodePayload(decodeURIComponent(hashMatch[1]));
     const normalized = normalizeIncomingPayload(raw);
@@ -377,9 +391,9 @@ export async function parseSmartImportInput(text, fallbackTitle = '', sourceName
     return normalized;
   }
 
-  // Raw compressed token (`z:...` or `j:...`)
-  if (/^[zj]:[A-Za-z0-9\-_]{12,}$/.test(trimmed)) {
-    const raw = await decodePayload(trimmed);
+  // Raw compressed/encoded token (`z:...` or `j:...`)
+  if (/^[zj]:[A-Za-z0-9\-_+=]{12,}$/.test(noWs)) {
+    const raw = await decodePayload(noWs);
     const normalized = normalizeIncomingPayload(raw);
     if (normalized && fallbackTitle.trim()) normalized.title = fallbackTitle.trim();
     return normalized;
