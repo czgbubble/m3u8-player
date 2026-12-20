@@ -2,15 +2,15 @@
  * Main UI controller for 追剧小站 (M3U8 Drama Player).
  */
 
-import { buildBookmarkletCode, buildUserscriptCode } from './bookmarklet.js?v=1.3.0';
+import { buildBookmarkletCode, buildUserscriptCode } from './bookmarklet.js?v=1.3.1';
 import {
   encodeShareCode,
   normalizeIncomingPayload,
   parseManualImportText,
   parseSmartImportInput,
   readImportFromLocation,
-} from './codec.js?v=1.3.0';
-import { DramaPlayer } from './player.js?v=1.3.0';
+} from './codec.js?v=1.3.1';
+import { DramaPlayer } from './player.js?v=1.3.1';
 import {
   clearAllData,
   deleteShow,
@@ -27,7 +27,7 @@ import {
   saveSettings,
   updateShow,
   upsertShow,
-} from './storage.js?v=1.3.0';
+} from './storage.js?v=1.3.1';
 
 const DEMO_SHOW = {
   title: '演示剧集 · 多集断点续播体验',
@@ -156,7 +156,15 @@ const dom = {
   btnGistPull: $('btn-gist-pull'),
   btnExportJson: $('btn-export-json'),
   inputImportJson: $('input-import-json'),
+  btnForceRefresh: $('btn-force-refresh'),
   btnClearAll: $('btn-clear-all'),
+
+  // Paste Share Code Modal
+  pasteModal: $('paste-modal'),
+  pasteModalClose: $('paste-modal-close'),
+  pasteModalCancel: $('paste-modal-cancel'),
+  pasteModalForm: $('paste-modal-form'),
+  pasteModalInput: $('paste-modal-input'),
 
   // Edit Modal
   editModal: $('edit-modal'),
@@ -608,32 +616,61 @@ async function copyShareCodeForShow(showId) {
   }
 }
 
+function openPasteModal(prefill = '') {
+  dom.pasteModalInput.value = prefill;
+  dom.pasteModal.hidden = false;
+  window.setTimeout(() => {
+    dom.pasteModalInput.focus();
+  }, 60);
+}
+
+function closePasteModal() {
+  dom.pasteModal.hidden = true;
+  dom.pasteModalInput.value = '';
+}
+
+async function submitPasteModalText(rawText) {
+  const text = (rawText || '').trim();
+  if (!text) {
+    showToast('请先长按输入框粘贴分享码', 'error');
+    return false;
+  }
+  try {
+    const parsed = await parseSmartImportInput(text);
+    if (!parsed) {
+      showToast('未识别为有效分享码（应以 ZJ: 开头）或 M3U8 链接', 'error');
+      return false;
+    }
+    closePasteModal();
+    handleImportedPayload(parsed);
+    return true;
+  } catch (err) {
+    showToast(err.message || '分享码解析失败', 'error');
+    return false;
+  }
+}
+
 async function importFromClipboard() {
   if (!navigator.clipboard || typeof navigator.clipboard.readText !== 'function') {
-    switchView('import');
-    dom.importEpisodesText.focus();
-    showToast('请长按下方输入框粘贴分享码，再点导入');
+    openPasteModal();
     return;
   }
 
   try {
     const clip = (await navigator.clipboard.readText()).trim();
     if (!clip) {
-      showToast('剪贴板是空的，请先在浏览器点「复制分享码」', 'error');
+      openPasteModal();
       return;
     }
     const parsed = await parseSmartImportInput(clip);
     if (!parsed) {
-      switchView('import');
-      dom.importEpisodesText.value = clip;
-      showToast('未识别为有效分享码或 M3U8 链接，请检查内容', 'error');
+      openPasteModal(clip);
+      showToast('剪贴板内容不是分享码，请重新粘贴', 'error');
       return;
     }
     handleImportedPayload(parsed);
   } catch {
-    switchView('import');
-    dom.importEpisodesText.focus();
-    showToast('请长按下方输入框粘贴分享码，再点导入');
+    openPasteModal();
   }
 }
 
@@ -949,6 +986,13 @@ function bindEvents() {
     }
   });
 
+  dom.btnForceRefresh.addEventListener('click', () => {
+    const u = new URL(window.location.href);
+    u.searchParams.set('_', String(Date.now()));
+    u.hash = '';
+    window.location.replace(u.href);
+  });
+
   dom.btnClearAll.addEventListener('click', () => {
     if (!window.confirm('确定清空本地所有剧集和播放进度吗？此操作无法撤销。')) return;
     player.stop();
@@ -956,6 +1000,23 @@ function bindEvents() {
     clearAllData();
     renderLibrary();
     showToast('本地数据已清空');
+  });
+
+  // Paste Share Code Modal (auto-imports immediately on pasting a ZJ: share code)
+  dom.pasteModalClose.addEventListener('click', closePasteModal);
+  dom.pasteModalCancel.addEventListener('click', closePasteModal);
+  dom.pasteModal.addEventListener('click', (e) => {
+    if (e.target === dom.pasteModal) closePasteModal();
+  });
+  dom.pasteModalInput.addEventListener('input', () => {
+    const val = dom.pasteModalInput.value.trim();
+    if (/ZJ:[zj]:[A-Za-z0-9\-_]{16,}/.test(val)) {
+      submitPasteModalText(val);
+    }
+  });
+  dom.pasteModalForm.addEventListener('submit', (e) => {
+    e.preventDefault();
+    submitPasteModalText(dom.pasteModalInput.value);
   });
 
   // Edit Show Modal
