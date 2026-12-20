@@ -1,0 +1,282 @@
+/**
+ * Compact payload encoding/decoding for Bookmarklet -> GitHub Pages transfer,
+ * plus flexible manual playlist text parsing.
+ */
+
+function bytesToBase64Url(bytes) {
+  let binary = '';
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
+  }
+  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+function base64UrlToBytes(str) {
+  const padded = str.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((str.length + 3) % 4);
+  const binary = atob(padded);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return bytes;
+}
+
+export async function encodePayload(obj) {
+  const jsonBytes = new TextEncoder().encode(JSON.stringify(obj));
+  if (typeof CompressionStream === 'function') {
+    try {
+      const cs = new CompressionStream('deflate-raw');
+      const writer = cs.writable.getWriter();
+      writer.write(jsonBytes);
+      writer.close();
+      const compressed = new Uint8Array(await new Response(cs.readable).arrayBuffer());
+      return 'z:' + bytesToBase64Url(compressed);
+    } catch {
+      // Fall through to plain base64url
+    }
+  }
+  return 'j:' + bytesToBase64Url(jsonBytes);
+}
+
+export async function decodePayload(token) {
+  if (!token || typeof token !== 'string') return null;
+  const trimmed = token.trim();
+
+  if (trimmed.startsWith('z:')) {
+    const bytes = base64UrlToBytes(trimmed.slice(2));
+    if (typeof DecompressionStream !== 'function') {
+      throw new Error('当前浏览器不支持解压压缩书签数据，请升级浏览器或使用复制粘贴导入。');
+    }
+    const ds = new DecompressionStream('deflate-raw');
+    const writer = ds.writable.getWriter();
+    writer.write(bytes);
+    writer.close();
+    const out = await new Response(ds.readable).text();
+    return JSON.parse(out);
+  }
+
+  if (trimmed.startsWith('j:')) {
+    const bytes = base64UrlToBytes(trimmed.slice(2));
+    return JSON.parse(new TextDecoder().decode(bytes));
+  }
+
+  // Raw base64url JSON fallback
+  const bytes = base64UrlToBytes(trimmed);
+  return JSON.parse(new TextDecoder().decode(bytes));
+}
+
+/**
+ * Normalize compact or full payload from bookmarklet/userscript/JSON into standard show input:
+ * { title, poster, originUrl, currentIndex, sources: [{ name, episodes: [{ name, url }] }] }
+ */
+export function normalizeIncomingPayload(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+
+  const title = String(raw.t || raw.title || '').trim() || '未命名剧集';
+  const poster = String(raw.p || raw.poster || '').trim();
+  const originUrl = String(raw.o || raw.originUrl || '').trim();
+  const currentIndex = Number.isInteger(raw.i) ? raw.i : (Number.isInteger(raw.currentIndex) ? raw.currentIndex : 0);
+
+  const sources = [];
+
+  // Compact multi-source format: s: [{ n: '线路1', e: [['第1集', 'https://...'], ...] }]
+  const rawSources = raw.s || raw.sources;
+  if (Array.isArray(rawSources) && rawSources.length > 0) {
+    rawSources.forEach((src, idx) => {
+      const srcName = String(src.n || src.name || `线路 ${idx + 1}`).trim();
+      const rawEps = src.e || src.episodes || [];
+      const episodes = normalizeEpisodeList(rawEps);
+      if (episodes.length > 0) {
+        sources.push({ name: srcName, episodes });
+      }
+    });
+  }
+
+  // Single-source format: e / episodes
+  if (sources.length === 0) {
+    const rawEps = raw.e || raw.episodes;
+    if (Array.isArray(rawEps) && rawEps.length > 0) {
+      const episodes = normalizeEpisodeList(rawEps);
+      if (episodes.length > 0) {
+        sources.push({ name: String(raw.source || '默认线路'), episodes });
+      }
+    }
+  }
+
+  // Single URL fallback
+  if (sources.length === 0 && (raw.url || raw.u)) {
+    const url = sanitizeUrl(raw.url || raw.u);
+    if (url) {
+      sources.push({
+        name: String(raw.source || '默认线路'),
+        episodes: [{ name: '正片', url }],
+      });
+    }
+  }
+
+  if (sources.length === 0) return null;
+
+  return {
+    title,
+    poster,
+    originUrl,
+    currentIndex: Math.max(0, currentIndex),
+    sources,
+  };
+}
+
+function normalizeEpisodeList(list) {
+  const result = [];
+  const seenUrls = new Set();
+
+  for (let i = 0; i < list.length; i++) {
+    const item = list[i];
+    let name = '';
+    let url = '';
+
+    if (Array.isArray(item)) {
+      name = String(item[0] || '').trim();
+      url = sanitizeUrl(item[1]);
+    } else if (typeof item === 'string') {
+      const parsed = parseSingleLine(item, result.length);
+      if (parsed) {
+        name = parsed.name;
+        url = parsed.url;
+      }
+    } else if (item && typeof item === 'object') {
+      name = String(item.name || item.n || '').trim();
+      url = sanitizeUrl(item.url || item.u);
+    }
+
+    if (!url || seenUrls.has(url)) continue;
+    seenUrls.add(url);
+    result.push({
+      name: name || `第 ${result.length + 1} 集`,
+      url,
+    });
+  }
+  return result;
+}
+
+export function sanitizeUrl(raw) {
+  if (!raw || typeof raw !== 'string') return '';
+  let url = raw.trim().replace(/\\\//g, '/');
+  if (url.startsWith('//')) {
+    url = 'https:' + url;
+  }
+  if (!/^https?:\/\//i.test(url)) return '';
+  return url;
+}
+
+function parseSingleLine(line, idx) {
+  const clean = line.trim();
+  if (!clean) return null;
+
+  // Format: 第01集$https://...m3u8  or  第01集,https://...  or  第01集|https://...
+  const sepMatch = clean.match(/^(.+?)\s*[\$|,]\s*(https?:\/\/\S+|\/\/\S+)$/i);
+  if (sepMatch) {
+    const url = sanitizeUrl(sepMatch[2]);
+    if (!url) return null;
+    return { name: sepMatch[1].trim(), url };
+  }
+
+  // Raw URL inside line
+  const urlMatch = clean.match(/(https?:\/\/[^\s"'<>]+|\/\/[^\s"'<>]+\.m3u8[^\s"'<>]*)/i);
+  if (urlMatch) {
+    const url = sanitizeUrl(urlMatch[1]);
+    if (!url) return null;
+    const prefix = clean.slice(0, urlMatch.index).replace(/[:：\-|,\s]+$/, '').trim();
+    return { name: prefix || `第 ${idx + 1} 集`, url };
+  }
+
+  return null;
+}
+
+/**
+ * Parse manual text pasted by user:
+ * - JSON object/array exported from bookmarklet or backup
+ * - Multiple lines of "第01集$https://...m3u8" or raw URLs
+ * - Single string containing "#" separated episodes (common CMS format: "第1集$url1#第2集$url2")
+ */
+export function parseManualImportText(text, fallbackTitle = '', sourceName = '默认线路') {
+  const trimmed = (text || '').trim();
+  if (!trimmed) return null;
+
+  // Try JSON first
+  if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
+    try {
+      const parsed = JSON.parse(trimmed);
+      if (Array.isArray(parsed)) {
+        const episodes = normalizeEpisodeList(parsed);
+        if (episodes.length > 0) {
+          return {
+            title: fallbackTitle.trim() || '导入的剧集',
+            poster: '',
+            originUrl: '',
+            currentIndex: 0,
+            sources: [{ name: sourceName.trim() || '默认线路', episodes }],
+          };
+        }
+      } else {
+        const normalized = normalizeIncomingPayload(parsed);
+        if (normalized) {
+          if (fallbackTitle.trim()) normalized.title = fallbackTitle.trim();
+          return normalized;
+        }
+      }
+    } catch {
+      // Not valid JSON; proceed as text lines
+    }
+  }
+
+  // Support CMS inline "#" separator when there are no newlines but multiple "$"
+  let lines = trimmed.split(/\r?\n/);
+  if (lines.length === 1 && trimmed.includes('$') && trimmed.includes('#')) {
+    lines = trimmed.split('#');
+  }
+
+  const episodes = [];
+  const seen = new Set();
+  for (const line of lines) {
+    const item = parseSingleLine(line, episodes.length);
+    if (item && !seen.has(item.url)) {
+      seen.add(item.url);
+      episodes.push(item);
+    }
+  }
+
+  if (episodes.length === 0) return null;
+
+  return {
+    title: fallbackTitle.trim() || (episodes.length === 1 ? '单集影片' : `剧集 (${episodes.length} 集)`),
+    poster: '',
+    originUrl: '',
+    currentIndex: 0,
+    sources: [{ name: sourceName.trim() || '默认线路', episodes }],
+  };
+}
+
+/**
+ * Check current location hash/query for an incoming import payload.
+ */
+export async function readImportFromLocation() {
+  const hash = window.location.hash || '';
+  const hashMatch = hash.match(/[#&]import=([^&]+)/);
+  if (hashMatch && hashMatch[1]) {
+    const raw = await decodePayload(decodeURIComponent(hashMatch[1]));
+    return normalizeIncomingPayload(raw);
+  }
+
+  const params = new URLSearchParams(window.location.search);
+  const directUrl = params.get('url');
+  if (directUrl) {
+    return normalizeIncomingPayload({
+      title: params.get('title') || '外链播放',
+      url: directUrl,
+      originUrl: params.get('origin') || '',
+    });
+  }
+
+  return null;
+}
