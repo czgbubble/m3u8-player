@@ -2,13 +2,13 @@
  * Main UI controller for 追剧小站 (M3U8 Drama Player).
  */
 
-import { buildBookmarkletCode, buildUserscriptCode } from './bookmarklet.js?v=1.2.0';
+import { buildBookmarkletCode, buildUserscriptCode } from './bookmarklet.js?v=1.2.1';
 import {
   normalizeIncomingPayload,
   parseManualImportText,
   readImportFromLocation,
-} from './codec.js?v=1.2.0';
-import { DramaPlayer } from './player.js?v=1.2.0';
+} from './codec.js?v=1.2.1';
+import { DramaPlayer } from './player.js?v=1.2.1';
 import {
   clearAllData,
   deleteShow,
@@ -25,7 +25,7 @@ import {
   saveSettings,
   updateShow,
   upsertShow,
-} from './storage.js?v=1.2.0';
+} from './storage.js?v=1.2.1';
 
 const DEMO_SHOW = {
   title: '演示剧集 · 多集断点续播体验',
@@ -115,6 +115,7 @@ const dom = {
   saveIndicator: $('save-indicator'),
   btnPrevEp: $('btn-prev-ep'),
   btnNextEp: $('btn-next-ep'),
+  btnNativeFs: $('btn-native-fs'),
   btnLandscape: $('btn-landscape'),
   btnSeekBack: $('btn-seek-back'),
   btnSeekFwd: $('btn-seek-fwd'),
@@ -623,6 +624,50 @@ async function exitLandscape() {
   }
 }
 
+function enterNativeFullscreen() {
+  const v = dom.video;
+  if (state.isLandscape) {
+    exitLandscape();
+  }
+
+  // Android / Desktop supporting Element.requestFullscreen + landscape lock
+  if (
+    dom.videoStage.requestFullscreen &&
+    screen.orientation &&
+    typeof screen.orientation.lock === 'function'
+  ) {
+    dom.videoStage
+      .requestFullscreen()
+      .then(() => screen.orientation.lock('landscape').catch(() => {}))
+      .catch(() => {
+        if (typeof v.webkitEnterFullscreen === 'function') {
+          try {
+            v.webkitEnterFullscreen();
+          } catch {}
+        }
+      });
+    return;
+  }
+
+  // iPhone Safari & Chrome: synchronous call to native iOS player fullscreen (hides browser bars)
+  if (typeof v.webkitEnterFullscreen === 'function') {
+    try {
+      v.webkitEnterFullscreen();
+      return;
+    } catch {
+      v.play().catch(() => {});
+      showToast('请先等待视频开始加载后再点全屏');
+      return;
+    }
+  }
+
+  if (dom.videoStage.requestFullscreen) {
+    dom.videoStage.requestFullscreen().catch(() => {});
+  } else if (v.requestFullscreen) {
+    v.requestFullscreen().catch(() => {});
+  }
+}
+
 function toggleLandscape() {
   if (state.isLandscape) {
     exitLandscape();
@@ -692,6 +737,7 @@ function bindEvents() {
   // Player controls
   dom.btnPrevEp.addEventListener('click', () => player.playPrev());
   dom.btnNextEp.addEventListener('click', () => player.playNext());
+  dom.btnNativeFs.addEventListener('click', () => enterNativeFullscreen());
   dom.btnLandscape.addEventListener('click', () => toggleLandscape());
   dom.hudExitLandscape.addEventListener('click', (e) => {
     e.stopPropagation();
