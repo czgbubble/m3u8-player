@@ -2,13 +2,13 @@
  * Main UI controller for 追剧小站 (M3U8 Drama Player).
  */
 
-import { buildBookmarkletCode, buildUserscriptCode } from './bookmarklet.js?v=1.1.0';
+import { buildBookmarkletCode, buildUserscriptCode } from './bookmarklet.js?v=1.2.0';
 import {
   normalizeIncomingPayload,
   parseManualImportText,
   readImportFromLocation,
-} from './codec.js?v=1.1.0';
-import { DramaPlayer } from './player.js?v=1.1.0';
+} from './codec.js?v=1.2.0';
+import { DramaPlayer } from './player.js?v=1.2.0';
 import {
   clearAllData,
   deleteShow,
@@ -25,7 +25,7 @@ import {
   saveSettings,
   updateShow,
   upsertShow,
-} from './storage.js?v=1.1.0';
+} from './storage.js?v=1.2.0';
 
 const DEMO_SHOW = {
   title: '演示剧集 · 多集断点续播体验',
@@ -54,6 +54,8 @@ const state = {
   episodeRangePage: -1,
   searchQuery: '',
   syncInFlight: false,
+  isLandscape: false,
+  hudDimTimer: null,
 };
 
 const EPISODE_PAGE_SIZE = 50;
@@ -85,7 +87,14 @@ const dom = {
   playerLayout: $('player-layout'),
   playerEmptyLibraryBtn: $('player-empty-library-btn'),
   playerEmptyDemoBtn: $('player-empty-demo-btn'),
+  videoStage: $('video-stage'),
   video: $('video-el'),
+  landscapeHud: $('landscape-hud'),
+  landscapeTitle: $('landscape-title'),
+  hudPrevEp: $('hud-prev-ep'),
+  hudNextEp: $('hud-next-ep'),
+  hudSpeedBtn: $('hud-speed'),
+  hudExitLandscape: $('hud-exit-landscape'),
   resumeBanner: $('resume-banner'),
   resumeBannerText: $('resume-banner-text'),
   resumeRestartBtn: $('resume-restart-btn'),
@@ -106,6 +115,7 @@ const dom = {
   saveIndicator: $('save-indicator'),
   btnPrevEp: $('btn-prev-ep'),
   btnNextEp: $('btn-next-ep'),
+  btnLandscape: $('btn-landscape'),
   btnSeekBack: $('btn-seek-back'),
   btnSeekFwd: $('btn-seek-fwd'),
   speedBtn: $('btn-speed'),
@@ -201,6 +211,9 @@ async function copyText(text, successMsg = '已复制到剪贴板') {
 
 function switchView(nextView) {
   if (!dom.views[nextView]) return;
+  if (nextView !== 'player' && state.isLandscape) {
+    exitLandscape();
+  }
   state.view = nextView;
 
   Object.entries(dom.views).forEach(([key, section]) => {
@@ -357,6 +370,9 @@ function renderPlayerChrome() {
   dom.epBadge.textContent = curEp ? curEp.name : '暂无选集';
   dom.btnPrevEp.disabled = epIdx <= 0;
   dom.btnNextEp.disabled = epIdx >= episodes.length - 1;
+  dom.landscapeTitle.textContent = curEp ? `${show.title} · ${curEp.name}` : show.title;
+  dom.hudPrevEp.disabled = epIdx <= 0;
+  dom.hudNextEp.disabled = epIdx >= episodes.length - 1;
   dom.episodesCountLabel.textContent = `共 ${episodes.length} 集`;
 
   const settings = loadSettings();
@@ -531,6 +547,91 @@ function closeEditModal() {
 }
 
 /* ==========================================================================
+   One-Tap Landscape Fullscreen (Native + iOS CSS 90deg Fallback)
+   ========================================================================== */
+
+function wakeLandscapeHud() {
+  if (!state.isLandscape) return;
+  dom.landscapeHud.classList.remove('is-dimmed');
+  clearTimeout(state.hudDimTimer);
+  state.hudDimTimer = window.setTimeout(() => {
+    if (state.isLandscape) {
+      dom.landscapeHud.classList.add('is-dimmed');
+    }
+  }, 4200);
+}
+
+function applyCssLandscapeLayout() {
+  const isAlreadyWide = window.innerWidth > window.innerHeight;
+  dom.videoStage.classList.toggle('is-css-landscape', !isAlreadyWide);
+  dom.videoStage.classList.toggle('is-css-landscape-flat', isAlreadyWide);
+}
+
+async function enterLandscape() {
+  if (state.isLandscape) return;
+  state.isLandscape = true;
+  dom.btnLandscape.classList.add('is-active');
+  dom.landscapeHud.hidden = false;
+  wakeLandscapeHud();
+
+  // Try native fullscreen + landscape orientation lock first (Android Chrome/Edge)
+  let nativeLocked = false;
+  if (
+    dom.videoStage.requestFullscreen &&
+    screen.orientation &&
+    typeof screen.orientation.lock === 'function'
+  ) {
+    try {
+      await dom.videoStage.requestFullscreen();
+      await screen.orientation.lock('landscape');
+      nativeLocked = true;
+    } catch {
+      // iOS WebKit / desktop browsers reject orientation.lock; fall back cleanly to CSS landscape
+      if (document.fullscreenElement === dom.videoStage && window.innerWidth <= window.innerHeight) {
+        try {
+          await document.exitFullscreen();
+        } catch {}
+      }
+    }
+  }
+
+  if (!nativeLocked && document.fullscreenElement !== dom.videoStage) {
+    document.body.classList.add('is-landscape-lock');
+    applyCssLandscapeLayout();
+  }
+}
+
+async function exitLandscape() {
+  if (!state.isLandscape) return;
+  state.isLandscape = false;
+  clearTimeout(state.hudDimTimer);
+  dom.btnLandscape.classList.remove('is-active');
+  dom.landscapeHud.hidden = true;
+  dom.landscapeHud.classList.remove('is-dimmed');
+  document.body.classList.remove('is-landscape-lock');
+  dom.videoStage.classList.remove('is-css-landscape', 'is-css-landscape-flat');
+
+  if (screen.orientation && typeof screen.orientation.unlock === 'function') {
+    try {
+      screen.orientation.unlock();
+    } catch {}
+  }
+  if (document.fullscreenElement === dom.videoStage && document.exitFullscreen) {
+    try {
+      await document.exitFullscreen();
+    } catch {}
+  }
+}
+
+function toggleLandscape() {
+  if (state.isLandscape) {
+    exitLandscape();
+  } else {
+    enterLandscape();
+  }
+}
+
+/* ==========================================================================
    Event Wiring
    ========================================================================== */
 
@@ -591,6 +692,42 @@ function bindEvents() {
   // Player controls
   dom.btnPrevEp.addEventListener('click', () => player.playPrev());
   dom.btnNextEp.addEventListener('click', () => player.playNext());
+  dom.btnLandscape.addEventListener('click', () => toggleLandscape());
+  dom.hudExitLandscape.addEventListener('click', (e) => {
+    e.stopPropagation();
+    exitLandscape();
+  });
+  dom.hudPrevEp.addEventListener('click', (e) => {
+    e.stopPropagation();
+    wakeLandscapeHud();
+    player.playPrev();
+  });
+  dom.hudNextEp.addEventListener('click', (e) => {
+    e.stopPropagation();
+    wakeLandscapeHud();
+    player.playNext();
+  });
+  dom.hudSpeedBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    wakeLandscapeHud();
+    const rate = player.cycleSpeed();
+    showToast(`播放倍速：${rate}x`);
+  });
+  dom.videoStage.addEventListener('pointerdown', () => {
+    if (state.isLandscape) wakeLandscapeHud();
+  });
+
+  window.addEventListener('resize', () => {
+    if (state.isLandscape && document.fullscreenElement !== dom.videoStage) {
+      applyCssLandscapeLayout();
+    }
+  });
+  document.addEventListener('fullscreenchange', () => {
+    if (!document.fullscreenElement && state.isLandscape && !document.body.classList.contains('is-landscape-lock')) {
+      exitLandscape();
+    }
+  });
+
   dom.btnSeekBack.addEventListener('click', () => player.seekBy(-15));
   dom.btnSeekFwd.addEventListener('click', () => player.seekBy(30));
   dom.speedBtn.addEventListener('click', () => {
@@ -672,6 +809,12 @@ function bindEvents() {
   document.addEventListener('keydown', (e) => {
     if (state.view !== 'player' || !dom.editModal.hidden) return;
     if (['INPUT', 'TEXTAREA'].includes(document.activeElement?.tagName)) return;
+
+    if (e.key === 'Escape' && state.isLandscape) {
+      e.preventDefault();
+      exitLandscape();
+      return;
+    }
 
     if (e.code === 'Space') {
       e.preventDefault();
@@ -927,6 +1070,7 @@ async function init() {
       timeReadout: dom.timeReadout,
       saveIndicator: dom.saveIndicator,
       speedBtn: dom.speedBtn,
+      hudSpeedBtn: dom.hudSpeedBtn,
     },
     {
       onStateChange: () => {

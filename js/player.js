@@ -11,7 +11,7 @@ import {
   markEpisodeWatched,
   recordProgress,
   saveSettings,
-} from './storage.js?v=1.1.0';
+} from './storage.js?v=1.2.0';
 
 const SPEED_OPTIONS = [0.75, 1, 1.25, 1.5, 2];
 
@@ -360,9 +360,13 @@ export class DramaPlayer {
 
   applyPlaybackRate() {
     const rate = loadSettings().playbackRate || 1;
+    const label = `${rate.toFixed(rate % 1 === 0 ? 1 : 2)}x`;
     this.video.playbackRate = rate;
     if (this.dom.speedBtn) {
-      this.dom.speedBtn.textContent = `${rate.toFixed(rate % 1 === 0 ? 1 : 2)}x`;
+      this.dom.speedBtn.textContent = label;
+    }
+    if (this.dom.hudSpeedBtn) {
+      this.dom.hudSpeedBtn.textContent = label;
     }
   }
 
