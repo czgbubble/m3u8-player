@@ -2,13 +2,13 @@
  * Main UI controller for 追剧小站 (M3U8 Drama Player).
  */
 
-import { buildBookmarkletCode, buildUserscriptCode } from './bookmarklet.js';
+import { buildBookmarkletCode, buildUserscriptCode } from './bookmarklet.js?v=1.1.0';
 import {
   normalizeIncomingPayload,
   parseManualImportText,
   readImportFromLocation,
-} from './codec.js';
-import { DramaPlayer } from './player.js';
+} from './codec.js?v=1.1.0';
+import { DramaPlayer } from './player.js?v=1.1.0';
 import {
   clearAllData,
   deleteShow,
@@ -25,7 +25,7 @@ import {
   saveSettings,
   updateShow,
   upsertShow,
-} from './storage.js';
+} from './storage.js?v=1.1.0';
 
 const DEMO_SHOW = {
   title: '演示剧集 · 多集断点续播体验',

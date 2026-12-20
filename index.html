@@ -15,7 +15,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600&family=Noto+Sans+SC:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="./styles.css">
+  <link rel="stylesheet" href="./styles.css?v=1.1.0">
   <script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.18/dist/hls.min.js" defer></script>
 </head>
 <body>
@@ -27,7 +27,7 @@
           <img src="./icon.svg" alt="" class="brand-icon" width="28" height="28">
           <div class="brand-copy">
             <span class="brand-name">追剧小站</span>
-            <span class="brand-sub">M3U8 断点续播</span>
+            <span class="brand-sub" id="app-version-label">M3U8 断点续播 · v1.1.0</span>
           </div>
         </button>
 
@@ -254,7 +254,7 @@
             <article class="surface-card">
               <div class="card-head">
                 <h2>手机一键导入书签（Bookmarklet）</h2>
-                <span class="tag-badge">零安装</span>
+                <span class="tag-badge" id="bookmarklet-version-badge">书签 v1.1.0</span>
               </div>
               <p class="card-desc">把下面这段代码存成浏览器书签。在 <code>ikanbot.com</code> 等网站打开任意剧集播放页后点一下书签，就会自动提取该剧全部集数并跳回这里播放。</p>
 
@@ -341,7 +341,7 @@
           <div class="section-header">
             <div>
               <h1 id="settings-heading" class="page-title">数据备份与跨设备同步</h1>
-              <p class="page-subtitle">数据默认存在当前浏览器本地，也可以通过私有 GitHub Gist 免费同步手机与电脑进度</p>
+              <p class="page-subtitle">当前版本 v1.1.0 · 数据默认存在当前浏览器本地，支持 GitHub Gist 跨设备同步</p>
             </div>
           </div>
 
@@ -457,6 +457,6 @@
   <!-- Toast Container -->
   <div class="toast-stack" id="toast-stack" aria-live="polite"></div>
 
-  <script type="module" src="./js/app.js"></script>
+  <script type="module" src="./js/app.js?v=1.1.0"></script>
 </body>
 </html>
