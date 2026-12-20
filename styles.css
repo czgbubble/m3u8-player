@@ -912,6 +912,39 @@ code {
   color: var(--accent-text);
 }
 
+.range-tabs {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  padding-bottom: 4px;
+  margin-bottom: 10px;
+  scrollbar-width: none;
+}
+
+.range-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.range-tab {
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-secondary);
+  font-size: 0.76rem;
+  font-family: var(--font-mono);
+  white-space: nowrap;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.range-tab.is-active {
+  background: var(--accent-soft);
+  border-color: rgba(245, 158, 11, 0.42);
+  color: var(--accent-text);
+  font-weight: 600;
+}
+
 .episode-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(78px, 1fr));

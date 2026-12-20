@@ -110,6 +110,18 @@ export function upsertShow(incoming) {
     if (incoming.originUrl) existing.originUrl = incoming.originUrl;
     existing.sources = updatedSources;
 
+    if (
+      Number.isInteger(incoming.activeSourceIndex) &&
+      incoming.activeSourceIndex >= 0 &&
+      incoming.activeSourceIndex < incoming.sources.length
+    ) {
+      const targetName = incoming.sources[incoming.activeSourceIndex].name;
+      const resolvedIdx = updatedSources.findIndex((s) => s.name === targetName);
+      if (resolvedIdx >= 0) existing.activeSourceIndex = resolvedIdx;
+    } else if (existing.activeSourceIndex >= updatedSources.length) {
+      existing.activeSourceIndex = 0;
+    }
+
     const activeSrc = getActiveSource(existing);
     if (existing.lastEpisodeIndex >= activeSrc.episodes.length) {
       existing.lastEpisodeIndex = Math.max(0, activeSrc.episodes.length - 1);
@@ -119,17 +131,22 @@ export function upsertShow(incoming) {
     return { show: existing, isUpdate: true };
   }
 
+  const initialSourceIdx =
+    Number.isInteger(incoming.activeSourceIndex) &&
+    incoming.activeSourceIndex >= 0 &&
+    incoming.activeSourceIndex < incoming.sources.length
+      ? incoming.activeSourceIndex
+      : 0;
+  const initialEpCount = incoming.sources[initialSourceIdx]?.episodes?.length || 1;
+
   const created = {
     id: generateId(),
     title: incoming.title || '未命名剧集',
     poster: incoming.poster || '',
     originUrl: incoming.originUrl || '',
     sources: incoming.sources,
-    activeSourceIndex: 0,
-    lastEpisodeIndex: Math.min(
-      Math.max(0, incoming.currentIndex || 0),
-      Math.max(0, (incoming.sources[0]?.episodes?.length || 1) - 1)
-    ),
+    activeSourceIndex: initialSourceIdx,
+    lastEpisodeIndex: Math.min(Math.max(0, incoming.currentIndex || 0), Math.max(0, initialEpCount - 1)),
     progress: {},
     skipIntro: 0,
     skipOutro: 0,
@@ -143,7 +160,13 @@ export function upsertShow(incoming) {
 }
 
 function mergeSources(oldSources, newSources) {
-  const result = oldSources.map((s) => ({ ...s, episodes: [...(s.episodes || [])] }));
+  const incomingHasMulti = newSources.some((s) => (s.episodes || []).length > 1) || newSources.length > 1;
+  // Drop temporary 1-episode runtime fallback once full multi-episode sources are imported
+  const filteredOld = incomingHasMulti
+    ? oldSources.filter((s) => !(s.name === '实时捕获源' && (s.episodes || []).length <= 1))
+    : oldSources;
+
+  const result = filteredOld.map((s) => ({ ...s, episodes: [...(s.episodes || [])] }));
 
   for (const incomingSrc of newSources) {
     const matchIdx = result.findIndex((s) => s.name === incomingSrc.name);

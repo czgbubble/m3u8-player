@@ -75,8 +75,20 @@ export function normalizeIncomingPayload(raw) {
 
   const title = String(raw.t || raw.title || '').trim() || '未命名剧集';
   const poster = String(raw.p || raw.poster || '').trim();
-  const originUrl = String(raw.o || raw.originUrl || '').trim();
+  let originUrl = String(raw.o || raw.originUrl || '').trim();
+  if (originUrl) {
+    try {
+      const u = new URL(originUrl);
+      u.searchParams.delete('__cf_chl_tk');
+      originUrl = u.href;
+    } catch {
+      // Keep original string if not parseable
+    }
+  }
   const currentIndex = Number.isInteger(raw.i) ? raw.i : (Number.isInteger(raw.currentIndex) ? raw.currentIndex : 0);
+  const activeSourceIndex = Number.isInteger(raw.a)
+    ? raw.a
+    : (Number.isInteger(raw.activeSourceIndex) ? raw.activeSourceIndex : -1);
 
   const sources = [];
 
@@ -121,6 +133,7 @@ export function normalizeIncomingPayload(raw) {
     title,
     poster,
     originUrl,
+    activeSourceIndex,
     currentIndex: Math.max(0, currentIndex),
     sources,
   };

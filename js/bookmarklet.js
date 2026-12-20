@@ -1,6 +1,9 @@
 /**
  * Generates the universal mobile-friendly Bookmarklet and Tampermonkey/Userscripts
  * extractor targeting the current deployed GitHub Pages URL.
+ * Includes dedicated same-origin `/api/getRes*` multi-line extraction for ikanbot.com
+ * (supporting 100+ episode lines & auto-matching the currently playing line/episode),
+ * plus generic DOM/script/resource fallback for other video sites.
  */
 
 export function getPlayerBaseUrl() {
@@ -10,12 +13,26 @@ export function getPlayerBaseUrl() {
   return url.href;
 }
 
-/**
- * Core extraction logic executed inside the target video site (e.g. ikanbot.com or any CMS site).
- * Self-contained, zero external network dependencies, CSP-safe, iOS Safari safe (uses location.href).
- */
 function extractorSource(PLAYER_URL) {
   (async function () {
+    const toast = (msg) => {
+      let el = document.getElementById('__m3u8_bm_toast');
+      if (!el) {
+        el = document.createElement('div');
+        el.id = '__m3u8_bm_toast';
+        el.style.cssText =
+          'position:fixed;left:50%;top:18px;transform:translateX(-50%);z-index:2147483647;background:#14161d;color:#fbbf24;border:1px solid rgba(245,158,11,0.5);border-radius:999px;padding:9px 16px;font-size:13px;font-weight:600;font-family:-apple-system,sans-serif;box-shadow:0 10px 28px rgba(0,0,0,0.55);white-space:nowrap;';
+        document.body.appendChild(el);
+      }
+      el.textContent = msg;
+      return el;
+    };
+
+    const removeToast = () => {
+      const el = document.getElementById('__m3u8_bm_toast');
+      if (el) el.remove();
+    };
+
     const cleanUrl = (u) => {
       if (!u || typeof u !== 'string') return '';
       let s = u.trim().replace(/\\\//g, '/').replace(/&amp;/g, '&');
@@ -29,7 +46,6 @@ function extractorSource(PLAYER_URL) {
         '.video-title',
         '.play-title',
         '.movie-title',
-        '#current_id',
         'meta[property="og:title"]',
       ];
       for (const sel of selectors) {
@@ -37,7 +53,9 @@ function extractorSource(PLAYER_URL) {
         if (!el) continue;
         const txt = (el.getAttribute('content') || el.textContent || '').trim();
         if (txt && txt.length >= 1 && txt.length <= 80) {
-          return txt.replace(/\s*[-_|–—]\s*(爱看机器人|ikanbot|在线观看|免费观看|高清|完整版).*$/i, '').trim();
+          return txt
+            .replace(/\s*[-_|–—]\s*(爱看机器人|ikanbot|在线观看|免费观看|高清|完整版).*$/i, '')
+            .trim();
         }
       }
       return (document.title || '未命名剧集')
@@ -54,50 +72,165 @@ function extractorSource(PLAYER_URL) {
       return img ? (img.currentSrc || img.src || '') : '';
     };
 
-    const sources = [];
-    const seenUrlsGlobal = new Set();
+    toast('正在提取全集 M3U8...');
 
-    // Strategy 1: Scan interactive DOM elements & group by parent container (multi-line support)
-    const containerMap = new Map();
-    const els = document.querySelectorAll('button, a, li, span, div[onclick], option, [data-url], [data-src], [data-play], [name*=".m3u8"]');
-    const m3u8Re = /(https?:\\?\/\\?\/[^\s"'<>\\`]+\.m3u8[^\s"'<>\\`]*|\/\/[^\s"'<>\\`]+\.m3u8[^\s"'<>\\`]*)/i;
+    // Collect currently playing m3u8 URLs first so we can auto-match active line & episode
+    const playingUrls = [];
+    document.querySelectorAll('video, source').forEach((el) => {
+      const u = cleanUrl(el.currentSrc || el.src || '');
+      if (u && !playingUrls.includes(u)) playingUrls.push(u);
+    });
+    const perfEntries =
+      typeof performance !== 'undefined' && performance.getEntriesByType
+        ? performance.getEntriesByType('resource') || []
+        : [];
+    for (let i = perfEntries.length - 1; i >= 0; i--) {
+      const u = cleanUrl(perfEntries[i].name || '');
+      if (u && !playingUrls.includes(u)) playingUrls.push(u);
+    }
+
+    const sources = [];
+    let activeSourceIdx = -1;
     let detectedActiveIdx = 0;
 
-    for (const el of els) {
-      let foundUrl = '';
-      if (el.attributes) {
-        for (const attr of el.attributes) {
-          const m = attr.value && attr.value.match(m3u8Re);
-          if (m) {
-            foundUrl = cleanUrl(m[1]);
-            if (foundUrl) break;
+    // Strategy 0: Dedicated same-origin `/api/getRes*` extractor (e.g. ikanbot.com multi-line 100+ episodes)
+    try {
+      let apiUrl = '';
+      for (let i = perfEntries.length - 1; i >= 0; i--) {
+        const name = perfEntries[i].name || '';
+        if (/\/api\/getRes/i.test(name)) {
+          apiUrl = name;
+          break;
+        }
+      }
+
+      if (!apiUrl) {
+        const cidEl = document.getElementById('current_id');
+        const tokEl = document.getElementById('e_token');
+        const mtypeEl = document.getElementById('mtype');
+        const cid = cidEl ? (cidEl.value || '').trim() : '';
+        let etok = tokEl ? (tokEl.value || '').trim() : '';
+        const mtype = mtypeEl ? (mtypeEl.value || '2').trim() : '2';
+
+        if (cid && (etok || window.v_tks)) {
+          let tks = typeof window.v_tks === 'string' && window.v_tks ? window.v_tks : '';
+          if (!tks && cid.length >= 4 && etok.length >= 32) {
+            const tail = cid.slice(-4);
+            const parts = [];
+            for (let k = 0; k < tail.length; k++) {
+              const num = parseInt(tail[k], 10);
+              if (Number.isNaN(num)) break;
+              const begin = (num % 3) + 1;
+              parts.push(etok.substring(begin, begin + 8));
+              etok = etok.substring(begin + 8);
+            }
+            tks = parts.join('');
+          }
+          if (tks) {
+            apiUrl = `${location.origin}/api/getResN?videoId=${encodeURIComponent(cid)}&mtype=${encodeURIComponent(mtype)}&token=${encodeURIComponent(tks)}`;
           }
         }
       }
-      if (!foundUrl) continue;
 
-      const label = (el.textContent || el.getAttribute('title') || '').replace(/\s+/g, ' ').trim();
-      const parent = el.parentElement || document.body;
-      if (!containerMap.has(parent)) containerMap.set(parent, []);
-      const list = containerMap.get(parent);
-      if (!list.some((x) => x[1] === foundUrl)) {
-        const cls = (el.className || '').toString();
-        if (/\b(active|cur|current|selected|playing|on|btn-primary|btn-danger)\b/i.test(cls)) {
-          detectedActiveIdx = list.length;
+      if (apiUrl) {
+        const resp = await fetch(apiUrl, { credentials: 'include' });
+        if (resp.ok) {
+          const json = await resp.json();
+          const list = json && json.data && Array.isArray(json.data.list) ? json.data.list : [];
+          for (let li = 0; li < list.length; li++) {
+            const item = list[li];
+            const rawRes = item && item.resData;
+            let entries = [];
+            if (Array.isArray(rawRes)) {
+              entries = rawRes;
+            } else if (typeof rawRes === 'string') {
+              try {
+                const parsed = JSON.parse(rawRes);
+                entries = Array.isArray(parsed) ? parsed : [parsed];
+              } catch {
+                const m = rawRes.replace(/\\/g, '').match(/"flag":"([^"]*)","url":"([^"]*)"/);
+                if (m) entries = [{ flag: m[1], url: m[2] }];
+              }
+            }
+
+            for (const ent of entries) {
+              const urlStr = ent && ent.url ? String(ent.url) : '';
+              if (!urlStr) continue;
+              const flag = ent.flag ? String(ent.flag).trim() : '';
+              const eps = [];
+              const seenEp = new Set();
+              const chunks = urlStr.split(/#+/);
+              for (const ch of chunks) {
+                if (!ch) continue;
+                const segs = ch.split('$');
+                let epUrl = '';
+                for (const seg of segs) {
+                  const candidate = cleanUrl(seg);
+                  if (candidate) {
+                    epUrl = candidate;
+                    break;
+                  }
+                }
+                if (!epUrl || seenEp.has(epUrl)) continue;
+                seenEp.add(epUrl);
+                const epName = (segs[0] && !/^https?:/i.test(segs[0]) ? segs[0].trim() : '') || `第${eps.length + 1}集`;
+                eps.push([epName, epUrl]);
+              }
+              if (eps.length > 0) {
+                sources.push({
+                  n: flag ? `线路${li + 1} (${flag})` : `线路${li + 1}`,
+                  e: eps,
+                });
+              }
+            }
+          }
         }
-        list.push([label || `第${list.length + 1}集`, foundUrl]);
-        seenUrlsGlobal.add(foundUrl);
+      }
+    } catch {}
+
+    // Strategy 1: Scan interactive DOM elements & group by parent container
+    if (sources.length === 0) {
+      const containerMap = new Map();
+      const els = document.querySelectorAll(
+        'button, a, li, span, div[onclick], option, [data-url], [data-src], [data-play], [name*="m3u8"], [url*="m3u8"]'
+      );
+      const m3u8Re = /(https?:\\?\/\\?\/[^\s"'<>\\`]+\.m3u8[^\s"'<>\\`]*|\/\/[^\s"'<>\\`]+\.m3u8[^\s"'<>\\`]*)/i;
+
+      for (const el of els) {
+        let foundUrl = '';
+        if (el.attributes) {
+          for (const attr of el.attributes) {
+            const m = attr.value && attr.value.match(m3u8Re);
+            if (m) {
+              foundUrl = cleanUrl(m[1]);
+              if (foundUrl) break;
+            }
+          }
+        }
+        if (!foundUrl) continue;
+
+        const label = (el.textContent || el.getAttribute('title') || '').replace(/\s+/g, ' ').trim();
+        const parent = el.parentElement || document.body;
+        if (!containerMap.has(parent)) containerMap.set(parent, []);
+        const list = containerMap.get(parent);
+        if (!list.some((x) => x[1] === foundUrl)) {
+          const cls = (el.className || '').toString();
+          if (/\b(active|cur|current|selected|playing|on|btn-primary|btn-danger)\b/i.test(cls)) {
+            detectedActiveIdx = list.length;
+          }
+          list.push([label || `第${list.length + 1}集`, foundUrl]);
+        }
+      }
+
+      let lineNo = 1;
+      for (const [, eps] of containerMap.entries()) {
+        if (eps.length > 0) {
+          sources.push({ n: `线路 ${lineNo++}`, e: eps });
+        }
       }
     }
 
-    let lineNo = 1;
-    for (const [, eps] of containerMap.entries()) {
-      if (eps.length > 0) {
-        sources.push({ n: `线路 ${lineNo++}`, e: eps });
-      }
-    }
-
-    // Strategy 2: Scan inline scripts for CMS patterns (第1集$https://...m3u8) or m3u8 arrays
+    // Strategy 2: Scan inline scripts for CMS patterns (第1集$https://...m3u8)
     if (sources.length === 0) {
       const scriptEps = [];
       const seenScript = new Set();
@@ -130,36 +263,50 @@ function extractorSource(PLAYER_URL) {
       }
     }
 
-    // Strategy 3: Active <video> / <source> + Performance Resource Timing API (catches dynamically fetched m3u8!)
-    if (sources.length === 0) {
-      const runtimeEps = [];
-      const seenRt = new Set();
-
-      document.querySelectorAll('video, source').forEach((el) => {
-        const u = cleanUrl(el.currentSrc || el.src || '');
-        if (u && !seenRt.has(u)) {
-          seenRt.add(u);
-          runtimeEps.push(['当前播放', u]);
-        }
+    // Strategy 3: Fallback to active <video> / resource timing m3u8
+    if (sources.length === 0 && playingUrls.length > 0) {
+      sources.push({
+        n: '实时捕获源',
+        e: playingUrls.map((u, idx) => [idx === 0 ? '当前播放' : `视频源 ${idx + 1}`, u]),
       });
+    }
 
-      if (typeof performance !== 'undefined' && performance.getEntriesByType) {
-        const entries = performance.getEntriesByType('resource') || [];
-        for (const entry of entries) {
-          const u = cleanUrl(entry.name || '');
-          if (u && !seenRt.has(u)) {
-            seenRt.add(u);
-            runtimeEps.push([runtimeEps.length === 0 ? '当前播放' : `视频源 ${runtimeEps.length + 1}`, u]);
+    // Auto-match currently playing URL against extracted lines so the exact active line & episode open automatically
+    if (sources.length > 0 && playingUrls.length > 0) {
+      const pathOf = (u) => {
+        try {
+          return new URL(u).pathname;
+        } catch {
+          return u;
+        }
+      };
+      const playingPaths = playingUrls.map(pathOf);
+
+      outer: for (let sIdx = 0; sIdx < sources.length; sIdx++) {
+        const eps = sources[sIdx].e;
+        for (let eIdx = 0; eIdx < eps.length; eIdx++) {
+          const epUrl = eps[eIdx][1];
+          if (playingUrls.includes(epUrl) || playingPaths.includes(pathOf(epUrl))) {
+            activeSourceIdx = sIdx;
+            detectedActiveIdx = eIdx;
+            break outer;
           }
         }
       }
-
-      if (runtimeEps.length > 0) {
-        sources.push({ n: '实时捕获源', e: runtimeEps });
-      }
     }
 
-    // If still nothing found, render a helpful mobile-friendly diagnostic sheet right on the page
+    // If still no active line matched and multiple lines exist, default to the line with the most episodes
+    if (activeSourceIdx < 0 && sources.length > 1) {
+      let bestIdx = 0;
+      for (let i = 1; i < sources.length; i++) {
+        if (sources[i].e.length > sources[bestIdx].e.length) bestIdx = i;
+      }
+      activeSourceIdx = bestIdx;
+    }
+
+    removeToast();
+
+    // If still nothing found, show diagnostic sheet
     if (sources.length === 0) {
       const old = document.getElementById('__m3u8_bm_sheet');
       if (old) old.remove();
@@ -172,19 +319,11 @@ function extractorSource(PLAYER_URL) {
         host: location.host,
         path: location.pathname,
         title: document.title,
+        hasCurrentId: Boolean(document.getElementById('current_id')),
+        hasEToken: Boolean(document.getElementById('e_token')),
+        resApis: perfEntries.map((e) => e.name).filter((n) => /api|res|play/i.test(n)).slice(0, 10),
         iframes,
         videoCount: document.querySelectorAll('video').length,
-        sampleButtons: Array.from(document.querySelectorAll('button, a, li'))
-          .filter((el) => /集|线路|HD|BD|全集|播放/i.test(el.textContent || ''))
-          .slice(0, 12)
-          .map((el) => ({
-            tag: el.tagName,
-            cls: (el.className || '').toString().slice(0, 60),
-            txt: (el.textContent || '').trim().slice(0, 24),
-            attrs: Array.from(el.attributes || [])
-              .map((a) => `${a.name}=${a.value.slice(0, 60)}`)
-              .slice(0, 5),
-          })),
       };
 
       const box = document.createElement('div');
@@ -196,7 +335,7 @@ function extractorSource(PLAYER_URL) {
         '<strong style="color:#fbbf24;">未在当前页面直接检测到 .m3u8</strong>' +
         '<button id="__bm_close" style="background:#262a36;color:#fff;border:0;border-radius:6px;padding:4px 9px;cursor:pointer;">关闭</button>' +
         '</div>' +
-        '<p style="margin:0 0 10px;color:#9ba3b2;font-size:13px;line-height:1.5;">请先点播一集等待视频开始加载后再点书签；如果视频在第三方 iframe 内，也可以打开下方框架页或复制页面结构诊断。</p>' +
+        '<p style="margin:0 0 10px;color:#9ba3b2;font-size:13px;line-height:1.5;">请等待集数列表加载完成后再点书签，或复制页面诊断发给助手适配。</p>' +
         '<div id="__bm_actions" style="display:flex;flex-wrap:wrap;gap:8px;"></div>';
 
       const actions = box.querySelector('#__bm_actions');
@@ -229,14 +368,6 @@ function extractorSource(PLAYER_URL) {
       return;
     }
 
-    const payload = {
-      t: getTitle(),
-      p: getPoster(),
-      o: location.href,
-      i: detectedActiveIdx,
-      s: sources,
-    };
-
     const toB64Url = (bytes) => {
       let bin = '';
       for (let i = 0; i < bytes.length; i += 0x8000) {
@@ -245,26 +376,72 @@ function extractorSource(PLAYER_URL) {
       return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
     };
 
-    let token = '';
-    const jsonBytes = new TextEncoder().encode(JSON.stringify(payload));
-    if (typeof CompressionStream === 'function') {
+    const compressObj = async (obj) => {
+      const jsonBytes = new TextEncoder().encode(JSON.stringify(obj));
+      if (typeof CompressionStream === 'function') {
+        try {
+          const cs = new CompressionStream('deflate-raw');
+          const w = cs.writable.getWriter();
+          w.write(jsonBytes);
+          w.close();
+          const compressed = new Uint8Array(await new Response(cs.readable).arrayBuffer());
+          return 'z:' + toB64Url(compressed);
+        } catch {}
+      }
+      return 'j:' + toB64Url(jsonBytes);
+    };
+
+    const cleanOrigin = (() => {
       try {
-        const cs = new CompressionStream('deflate-raw');
-        const w = cs.writable.getWriter();
-        w.write(jsonBytes);
-        w.close();
-        const compressed = new Uint8Array(await new Response(cs.readable).arrayBuffer());
-        token = 'z:' + toB64Url(compressed);
-      } catch {}
+        const u = new URL(location.href);
+        u.searchParams.delete('__cf_chl_tk');
+        return u.href;
+      } catch {
+        return location.href;
+      }
+    })();
+
+    const makePayload = (srcList, aIdx) => ({
+      t: getTitle(),
+      p: getPoster(),
+      o: cleanOrigin,
+      a: aIdx >= 0 ? aIdx : 0,
+      i: detectedActiveIdx,
+      s: srcList,
+    });
+
+    // Try sending all lines first; if huge (> 26KB compressed), keep active line + largest lines within budget
+    let chosenSources = sources;
+    let chosenActive = activeSourceIdx >= 0 ? activeSourceIdx : 0;
+    let token = await compressObj(makePayload(chosenSources, chosenActive));
+
+    if (PLAYER_URL.length + token.length + 10 > 26000 && sources.length > 1) {
+      const primary = sources[chosenActive];
+      const others = sources
+        .filter((_, idx) => idx !== chosenActive)
+        .sort((x, y) => y.e.length - x.e.length);
+      chosenSources = [primary];
+      chosenActive = 0;
+      token = await compressObj(makePayload(chosenSources, 0));
+
+      for (const cand of others) {
+        const trial = [...chosenSources, cand];
+        const trialToken = await compressObj(makePayload(trial, 0));
+        if (PLAYER_URL.length + trialToken.length + 10 <= 24000) {
+          chosenSources = trial;
+          token = trialToken;
+        } else {
+          break;
+        }
+      }
     }
-    if (!token) token = 'j:' + toB64Url(jsonBytes);
 
     const targetUrl = PLAYER_URL + '#import=' + encodeURIComponent(token);
 
-    if (targetUrl.length > 28000) {
+    if (targetUrl.length > 32000) {
       try {
-        await navigator.clipboard.writeText(JSON.stringify(payload));
-        alert('集数较多，已将全集数据复制到剪贴板，即将打开播放器，请直接粘贴导入。');
+        await navigator.clipboard.writeText(JSON.stringify(makePayload(chosenSources, chosenActive)));
+        alert('集数非常多，已将全集数据复制到剪贴板，即将打开播放器，请直接粘贴导入。');
       } catch {}
       location.href = PLAYER_URL + '#view=import';
       return;
@@ -305,8 +482,8 @@ export function buildUserscriptCode(playerUrl = getPlayerBaseUrl()) {
   return `// ==UserScript==
 // @name         追剧小站 · 一键发送全集 M3U8 断点续播
 // @namespace    https://github.com/czgbubble/m3u8-player
-// @version      1.0.0
-// @description  在影视播放页添加悬浮按钮，一键提取全集 M3U8 并跳转到追剧小站自动保存观看进度。
+// @version      1.1.0
+// @description  在影视播放页添加悬浮按钮，一键提取全集 M3U8（含多线路上百集）并跳转到追剧小站自动保存观看进度。
 // @match        *://*.ikanbot.com/play/*
 // @match        *://ikanbot.com/play/*
 // @grant        none

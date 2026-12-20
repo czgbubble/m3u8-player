@@ -51,9 +51,12 @@ const state = {
   view: 'library',
   currentShowId: null,
   reverseOrder: false,
+  episodeRangePage: -1,
   searchQuery: '',
   syncInFlight: false,
 };
+
+const EPISODE_PAGE_SIZE = 50;
 
 const $ = (id) => document.getElementById(id);
 
@@ -118,6 +121,7 @@ const dom = {
   btnReverseOrder: $('btn-reverse-order'),
   panelOriginBtn: $('panel-origin-btn'),
   sourceTabs: $('source-tabs'),
+  episodeRangeTabs: $('episode-range-tabs'),
   episodeGrid: $('episode-grid'),
 
   // Import & Bookmarklet
@@ -320,6 +324,7 @@ function openShowInPlayer(showId, epIndex = null, options = {}) {
   const show = getShowById(showId);
   if (!show) return;
   state.currentShowId = show.id;
+  state.episodeRangePage = -1;
   switchView('player');
   player.load(show.id, epIndex, options);
   renderPlayerChrome();
@@ -389,10 +394,35 @@ function renderPlayerChrome() {
     dom.sourceTabs.hidden = true;
   }
 
-  // Episode grid
-  const indices = episodes.map((_, i) => i);
+  // Episode grid (with 50-episode range tabs for 60+ episode dramas)
+  let indices = episodes.map((_, i) => i);
   if (state.reverseOrder) indices.reverse();
   dom.btnReverseOrder.textContent = state.reverseOrder ? '倒序' : '正序';
+
+  if (episodes.length > 60) {
+    const totalPages = Math.ceil(episodes.length / EPISODE_PAGE_SIZE);
+    const activePos = indices.indexOf(epIdx);
+    const defaultPage = activePos >= 0 ? Math.floor(activePos / EPISODE_PAGE_SIZE) : 0;
+    const page =
+      state.episodeRangePage >= 0 && state.episodeRangePage < totalPages
+        ? state.episodeRangePage
+        : defaultPage;
+
+    dom.episodeRangeTabs.hidden = false;
+    dom.episodeRangeTabs.innerHTML = Array.from({ length: totalPages }, (_, p) => {
+      const startIdx = p * EPISODE_PAGE_SIZE;
+      const endIdx = Math.min(episodes.length - 1, startIdx + EPISODE_PAGE_SIZE - 1);
+      const label = state.reverseOrder
+        ? `${episodes.length - startIdx}-${episodes.length - endIdx}`
+        : `${startIdx + 1}-${endIdx + 1}`;
+      return `<button type="button" class="range-tab${p === page ? ' is-active' : ''}" data-range-page="${p}">${label}</button>`;
+    }).join('');
+
+    indices = indices.slice(page * EPISODE_PAGE_SIZE, (page + 1) * EPISODE_PAGE_SIZE);
+  } else {
+    dom.episodeRangeTabs.hidden = true;
+    state.episodeRangePage = -1;
+  }
 
   dom.episodeGrid.innerHTML = indices
     .map((idx) => {
@@ -606,6 +636,7 @@ function bindEvents() {
   dom.btnEditShow.addEventListener('click', openEditModal);
   dom.btnReverseOrder.addEventListener('click', () => {
     state.reverseOrder = !state.reverseOrder;
+    state.episodeRangePage = -1;
     renderPlayerChrome();
   });
 
@@ -613,12 +644,20 @@ function bindEvents() {
     const tab = e.target.closest('[data-source-idx]');
     if (!tab || !state.currentShowId) return;
     const nextSrcIdx = parseInt(tab.dataset.sourceIdx, 10);
+    state.episodeRangePage = -1;
     updateShow(state.currentShowId, (show) => {
       show.activeSourceIndex = nextSrcIdx;
     });
     player.load(state.currentShowId, player.episodeIndex);
     renderPlayerChrome();
     showToast('已切换播放线路，保留当前进度');
+  });
+
+  dom.episodeRangeTabs.addEventListener('click', (e) => {
+    const tab = e.target.closest('[data-range-page]');
+    if (!tab) return;
+    state.episodeRangePage = parseInt(tab.dataset.rangePage, 10);
+    renderPlayerChrome();
   });
 
   dom.episodeGrid.addEventListener('click', (e) => {
