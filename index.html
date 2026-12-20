@@ -15,7 +15,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600&family=Noto+Sans+SC:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="./styles.css?v=1.3.4">
+  <link rel="stylesheet" href="./styles.css?v=1.4.0">
   <script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.18/dist/hls.min.js" defer></script>
 </head>
 <body>
@@ -27,7 +27,7 @@
           <img src="./icon.svg" alt="" class="brand-icon" width="28" height="28">
           <div class="brand-copy">
             <span class="brand-name">追剧小站</span>
-            <span class="brand-sub" id="app-version-label">M3U8 断点续播 · v1.3.4</span>
+            <span class="brand-sub" id="app-version-label">M3U8 断点续播 · v1.4.0</span>
           </div>
         </button>
 
@@ -130,6 +130,17 @@
                   referrerpolicy="no-referrer"
                 ></video>
 
+                <!-- Landscape Top HUD -->
+                <div class="landscape-hud" id="landscape-hud" hidden>
+                  <span class="landscape-title" id="landscape-title">正在播放</span>
+                  <div class="landscape-hud-actions">
+                    <button type="button" class="hud-btn" id="hud-prev-ep">上一集</button>
+                    <button type="button" class="hud-btn" id="hud-next-ep">下一集</button>
+                    <button type="button" class="hud-btn" id="hud-speed">1.0x</button>
+                    <button type="button" class="hud-btn hud-btn-exit" id="hud-exit-landscape">退出横屏</button>
+                  </div>
+                </div>
+
                 <!-- Resume Banner Overlay -->
                 <div class="resume-banner" id="resume-banner" hidden>
                   <span id="resume-banner-text">已自动定位到上次进度</span>
@@ -187,9 +198,13 @@
                 <!-- Quick Playback Toolbar -->
                 <div class="player-toolbar">
                   <div class="toolbar-group">
-                    <button type="button" class="chip-btn" id="btn-native-fs" title="系统原生全屏（隐藏浏览器上下栏）">
+                    <button type="button" class="chip-btn" id="btn-landscape" title="强制横屏全屏（桌面图标下锁竖屏也能满屏横看）">
+                      <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M12 12h.01"/></svg>
+                      <span>横屏</span>
+                    </button>
+                    <button type="button" class="chip-btn" id="btn-native-fs" title="系统原生全屏播放器">
                       <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg>
-                      <span>全屏</span>
+                      <span>原生全屏</span>
                     </button>
                     <button type="button" class="chip-btn" id="btn-seek-back" title="后退 15 秒">-15s</button>
                     <button type="button" class="chip-btn" id="btn-seek-fwd" title="快进 30 秒">+30s</button>
@@ -263,7 +278,7 @@
             <article class="surface-card">
               <div class="card-head">
                 <h2>手机一键导入书签（Bookmarklet）</h2>
-                <span class="tag-badge" id="bookmarklet-version-badge">书签 v1.3.4</span>
+                <span class="tag-badge" id="bookmarklet-version-badge">书签 v1.4.0</span>
               </div>
               <p class="card-desc">把下面这段代码存成浏览器书签。在 <code>ikanbot.com</code> 等网站打开任意剧集播放页后点一下书签，就会自动提取该剧全部集数并跳回这里播放。</p>
 
@@ -354,7 +369,7 @@
           <div class="section-header">
             <div>
               <h1 id="settings-heading" class="page-title">数据备份与跨设备同步</h1>
-              <p class="page-subtitle">当前版本 v1.3.4 · 数据默认存在当前浏览器本地，支持 GitHub Gist 跨设备同步</p>
+              <p class="page-subtitle">当前版本 v1.4.0 · 数据默认存在当前浏览器本地，支持 GitHub Gist 跨设备同步</p>
             </div>
           </div>
 
@@ -511,6 +526,6 @@
   <!-- Toast Container -->
   <div class="toast-stack" id="toast-stack" aria-live="polite"></div>
 
-  <script type="module" src="./js/app.js?v=1.3.4"></script>
+  <script type="module" src="./js/app.js?v=1.4.0"></script>
 </body>
 </html>
