@@ -67,8 +67,52 @@ export async function decodePayload(token) {
 }
 
 /**
- * Normalize compact or full payload from bookmarklet/userscript/JSON into standard show input:
- * { title, poster, originUrl, currentIndex, sources: [{ name, episodes: [{ name, url }] }] }
+ * Encode a stored show (including all lines, episodes, and playback progress)
+ * into a compact `ZJ:...` share code for easy clipboard transfer to PWA or another device.
+ */
+export async function encodeShareCode(show) {
+  if (!show || !Array.isArray(show.sources) || show.sources.length === 0) {
+    throw new Error('当前剧集没有可分享的线路数据');
+  }
+  const compact = {
+    t: show.title || '未命名剧集',
+    p: show.poster || '',
+    o: show.originUrl || '',
+    a: Number.isInteger(show.activeSourceIndex) ? show.activeSourceIndex : 0,
+    i: Number.isInteger(show.lastEpisodeIndex) ? show.lastEpisodeIndex : 0,
+    s: show.sources.map((src) => ({
+      n: src.name,
+      e: (src.episodes || []).map((ep) => [ep.name, ep.url]),
+    })),
+  };
+
+  if (show.skipIntro > 0) compact.si = show.skipIntro;
+  if (show.skipOutro > 0) compact.so = show.skipOutro;
+
+  if (show.progress && typeof show.progress === 'object') {
+    const progOut = {};
+    for (const [k, v] of Object.entries(show.progress)) {
+      if (v && (v.time > 0 || v.watched)) {
+        progOut[k] = [
+          Math.floor(v.time || 0),
+          Math.floor(v.duration || 0),
+          v.watched ? 1 : 0,
+          v.updatedAt || Date.now(),
+        ];
+      }
+    }
+    if (Object.keys(progOut).length > 0) {
+      compact.pr = progOut;
+    }
+  }
+
+  const token = await encodePayload(compact);
+  return 'ZJ:' + token;
+}
+
+/**
+ * Normalize compact or full payload from bookmarklet/userscript/share-code/JSON into standard show input:
+ * { title, poster, originUrl, activeSourceIndex, currentIndex, sources, progress, skipIntro, skipOutro }
  */
 export function normalizeIncomingPayload(raw) {
   if (!raw || typeof raw !== 'object') return null;
@@ -129,6 +173,24 @@ export function normalizeIncomingPayload(raw) {
 
   if (sources.length === 0) return null;
 
+  // Optional progress map (from share code or full show object)
+  let progress = null;
+  if (raw.pr && typeof raw.pr === 'object') {
+    progress = {};
+    for (const [k, arr] of Object.entries(raw.pr)) {
+      if (Array.isArray(arr)) {
+        progress[k] = {
+          time: Number(arr[0]) || 0,
+          duration: Number(arr[1]) || 0,
+          watched: Boolean(arr[2]),
+          updatedAt: Number(arr[3]) || Date.now(),
+        };
+      }
+    }
+  } else if (raw.progress && typeof raw.progress === 'object') {
+    progress = raw.progress;
+  }
+
   return {
     title,
     poster,
@@ -136,6 +198,9 @@ export function normalizeIncomingPayload(raw) {
     activeSourceIndex,
     currentIndex: Math.max(0, currentIndex),
     sources,
+    progress,
+    skipIntro: Number(raw.si ?? raw.skipIntro) || 0,
+    skipOutro: Number(raw.so ?? raw.skipOutro) || 0,
   };
 }
 
@@ -268,6 +333,46 @@ export function parseManualImportText(text, fallbackTitle = '', sourceName = '�
     currentIndex: 0,
     sources: [{ name: sourceName.trim() || '默认线路', episodes }],
   };
+}
+
+/**
+ * Smart async import parser accepting:
+ * - Share codes (`ZJ:z:...` or `ZJ:j:...`)
+ * - Full share/bookmarklet URLs containing `#import=...`
+ * - Raw compressed tokens (`z:...` / `j:...`)
+ * - JSON / CMS text / raw m3u8 URLs
+ */
+export async function parseSmartImportInput(text, fallbackTitle = '', sourceName = '默认线路') {
+  const trimmed = (text || '').trim();
+  if (!trimmed) return null;
+
+  // Extract token from `ZJ:...` share code
+  const zjMatch = trimmed.match(/ZJ:([zj]:[A-Za-z0-9\-_]+)/);
+  if (zjMatch) {
+    const raw = await decodePayload(zjMatch[1]);
+    const normalized = normalizeIncomingPayload(raw);
+    if (normalized && fallbackTitle.trim()) normalized.title = fallbackTitle.trim();
+    return normalized;
+  }
+
+  // Extract token from a pasted URL containing `#import=...`
+  const hashMatch = trimmed.match(/[#&]import=([^&\s]+)/);
+  if (hashMatch) {
+    const raw = await decodePayload(decodeURIComponent(hashMatch[1]));
+    const normalized = normalizeIncomingPayload(raw);
+    if (normalized && fallbackTitle.trim()) normalized.title = fallbackTitle.trim();
+    return normalized;
+  }
+
+  // Raw compressed token (`z:...` or `j:...`)
+  if (/^[zj]:[A-Za-z0-9\-_]{12,}$/.test(trimmed)) {
+    const raw = await decodePayload(trimmed);
+    const normalized = normalizeIncomingPayload(raw);
+    if (normalized && fallbackTitle.trim()) normalized.title = fallbackTitle.trim();
+    return normalized;
+  }
+
+  return parseManualImportText(trimmed, fallbackTitle, sourceName);
 }
 
 /**

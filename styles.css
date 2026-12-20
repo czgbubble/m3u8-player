@@ -676,114 +676,38 @@ code {
   object-fit: contain;
 }
 
-/* One-tap Landscape Fullscreen (works on iPhone even with Portrait Lock ON) */
-body.is-landscape-lock {
-  overflow: hidden;
-  background: #000;
-}
-
-body.is-landscape-lock .topbar,
-body.is-landscape-lock .mobile-tabbar {
-  display: none !important;
-}
-
-body.is-landscape-lock .view-section {
-  animation: none !important;
-  transform: none !important;
-}
-
-.video-stage.is-css-landscape {
-  position: fixed;
-  top: 50%;
-  left: 50%;
-  width: 100vh;
-  width: 100dvh;
-  height: 100vw;
-  height: 100dvw;
-  aspect-ratio: auto;
-  transform: translate(-50%, -50%) rotate(90deg);
-  z-index: 9999;
-  border-radius: 0 !important;
-  background: #000;
-}
-
-.video-stage.is-css-landscape-flat,
 .video-stage:fullscreen {
-  position: fixed;
-  inset: 0;
   width: 100vw;
-  width: 100dvw;
   height: 100vh;
-  height: 100dvh;
-  aspect-ratio: auto;
-  transform: none;
-  z-index: 9999;
   border-radius: 0 !important;
   background: #000;
 }
 
-.landscape-hud {
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  z-index: 16;
-  display: flex;
+.show-card-actions {
+  display: inline-flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 10px max(14px, env(safe-area-inset-bottom)) 14px max(14px, env(safe-area-inset-top));
-  background: linear-gradient(180deg, rgba(0, 0, 0, 0.78) 0%, rgba(0, 0, 0, 0) 100%);
-  transition: opacity 260ms ease;
-}
-
-.landscape-hud.is-dimmed {
-  opacity: 0.22;
-}
-
-.landscape-hud.is-dimmed:hover {
-  opacity: 1;
-}
-
-.landscape-title {
-  font-size: 0.86rem;
-  font-weight: 600;
-  color: #f4f5f7;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  min-width: 0;
-}
-
-.landscape-hud-actions {
-  display: flex;
-  align-items: center;
-  gap: 6px;
+  gap: 2px;
   flex-shrink: 0;
 }
 
-.hud-btn {
-  background: rgba(24, 27, 35, 0.78);
-  border: 1px solid rgba(255, 255, 255, 0.18);
-  color: #f4f5f7;
-  padding: 5px 10px;
-  border-radius: 999px;
-  font-size: 0.78rem;
-  font-weight: 600;
+.show-card-share {
+  background: transparent;
+  border: 0;
+  color: var(--text-muted);
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   cursor: pointer;
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
+  flex-shrink: 0;
+  transition: background var(--transition-fast), color var(--transition-fast);
 }
 
-.hud-btn:disabled {
-  opacity: 0.35;
-  cursor: not-allowed;
-}
-
-.hud-btn-exit {
-  background: rgba(245, 158, 11, 0.22);
-  border-color: rgba(245, 158, 11, 0.55);
-  color: #fbbf24;
+.show-card-share:hover {
+  background: var(--accent-soft);
+  color: var(--accent-text);
 }
 
 .resume-banner {

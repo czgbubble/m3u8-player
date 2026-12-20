@@ -2,13 +2,15 @@
  * Main UI controller for 追剧小站 (M3U8 Drama Player).
  */
 
-import { buildBookmarkletCode, buildUserscriptCode } from './bookmarklet.js?v=1.2.1';
+import { buildBookmarkletCode, buildUserscriptCode } from './bookmarklet.js?v=1.3.0';
 import {
+  encodeShareCode,
   normalizeIncomingPayload,
   parseManualImportText,
+  parseSmartImportInput,
   readImportFromLocation,
-} from './codec.js?v=1.2.1';
-import { DramaPlayer } from './player.js?v=1.2.1';
+} from './codec.js?v=1.3.0';
+import { DramaPlayer } from './player.js?v=1.3.0';
 import {
   clearAllData,
   deleteShow,
@@ -25,7 +27,7 @@ import {
   saveSettings,
   updateShow,
   upsertShow,
-} from './storage.js?v=1.2.1';
+} from './storage.js?v=1.3.0';
 
 const DEMO_SHOW = {
   title: '演示剧集 · 多集断点续播体验',
@@ -54,8 +56,6 @@ const state = {
   episodeRangePage: -1,
   searchQuery: '',
   syncInFlight: false,
-  isLandscape: false,
-  hudDimTimer: null,
 };
 
 const EPISODE_PAGE_SIZE = 50;
@@ -71,6 +71,7 @@ const dom = {
   },
   navButtons: document.querySelectorAll('[data-view]'),
   brandHomeBtn: $('brand-home-btn'),
+  topbarPasteBtn: $('topbar-paste-btn'),
   quickImportBtn: $('quick-import-btn'),
 
   // Library
@@ -79,6 +80,7 @@ const dom = {
   librarySearchInput: $('library-search-input'),
   libraryEmpty: $('library-empty'),
   showsGrid: $('shows-grid'),
+  emptyPasteImportBtn: $('empty-paste-import-btn'),
   emptyBookmarkletBtn: $('empty-goto-bookmarklet-btn'),
   emptyDemoBtn: $('empty-load-demo-btn'),
 
@@ -89,12 +91,6 @@ const dom = {
   playerEmptyDemoBtn: $('player-empty-demo-btn'),
   videoStage: $('video-stage'),
   video: $('video-el'),
-  landscapeHud: $('landscape-hud'),
-  landscapeTitle: $('landscape-title'),
-  hudPrevEp: $('hud-prev-ep'),
-  hudNextEp: $('hud-next-ep'),
-  hudSpeedBtn: $('hud-speed'),
-  hudExitLandscape: $('hud-exit-landscape'),
   resumeBanner: $('resume-banner'),
   resumeBannerText: $('resume-banner-text'),
   resumeRestartBtn: $('resume-restart-btn'),
@@ -116,7 +112,6 @@ const dom = {
   btnPrevEp: $('btn-prev-ep'),
   btnNextEp: $('btn-next-ep'),
   btnNativeFs: $('btn-native-fs'),
-  btnLandscape: $('btn-landscape'),
   btnSeekBack: $('btn-seek-back'),
   btnSeekFwd: $('btn-seek-fwd'),
   speedBtn: $('btn-speed'),
@@ -126,6 +121,7 @@ const dom = {
   skipIntroInput: $('skip-intro-input'),
   skipOutroInput: $('skip-outro-input'),
   btnSaveSkip: $('btn-save-skip'),
+  btnShareShow: $('btn-share-show'),
   btnEditShow: $('btn-edit-show'),
 
   episodesCountLabel: $('episodes-count-label'),
@@ -143,6 +139,7 @@ const dom = {
   guideBodies: document.querySelectorAll('.guide-body'),
   btnCopyUserscript: $('btn-copy-userscript'),
   btnDownloadUserscript: $('btn-download-userscript'),
+  btnPasteShareCode: $('btn-paste-share-code'),
   manualImportForm: $('manual-import-form'),
   importTitle: $('import-title'),
   importSourceName: $('import-source-name'),
@@ -212,9 +209,6 @@ async function copyText(text, successMsg = '已复制到剪贴板') {
 
 function switchView(nextView) {
   if (!dom.views[nextView]) return;
-  if (nextView !== 'player' && state.isLandscape) {
-    exitLandscape();
-  }
   state.view = nextView;
 
   Object.entries(dom.views).forEach(([key, section]) => {
@@ -306,9 +300,14 @@ function renderLibrary() {
               <div>
                 <div class="show-card-title-row">
                   <h3 class="show-card-title">${escapeHtml(show.title)}</h3>
-                  <button type="button" class="show-card-delete" data-delete-show="${escapeHtml(show.id)}" title="删除剧集" aria-label="删除剧集">
-                    <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/></svg>
-                  </button>
+                  <div class="show-card-actions">
+                    <button type="button" class="show-card-share" data-share-show="${escapeHtml(show.id)}" title="复制分享码" aria-label="复制分享码">
+                      <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.59 13.51 6.83 3.98M15.41 6.51l-6.82 3.98"/></svg>
+                    </button>
+                    <button type="button" class="show-card-delete" data-delete-show="${escapeHtml(show.id)}" title="删除剧集" aria-label="删除剧集">
+                      <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/></svg>
+                    </button>
+                  </div>
                 </div>
                 <div class="show-card-meta">
                   <span class="show-ep-highlight">${escapeHtml(ep ? ep.name : '暂无剧集')}</span>
@@ -371,9 +370,6 @@ function renderPlayerChrome() {
   dom.epBadge.textContent = curEp ? curEp.name : '暂无选集';
   dom.btnPrevEp.disabled = epIdx <= 0;
   dom.btnNextEp.disabled = epIdx >= episodes.length - 1;
-  dom.landscapeTitle.textContent = curEp ? `${show.title} · ${curEp.name}` : show.title;
-  dom.hudPrevEp.disabled = epIdx <= 0;
-  dom.hudNextEp.disabled = epIdx >= episodes.length - 1;
   dom.episodesCountLabel.textContent = `共 ${episodes.length} 集`;
 
   const settings = loadSettings();
@@ -548,87 +544,11 @@ function closeEditModal() {
 }
 
 /* ==========================================================================
-   One-Tap Landscape Fullscreen (Native + iOS CSS 90deg Fallback)
+   Native Fullscreen & Share Code Transfer
    ========================================================================== */
-
-function wakeLandscapeHud() {
-  if (!state.isLandscape) return;
-  dom.landscapeHud.classList.remove('is-dimmed');
-  clearTimeout(state.hudDimTimer);
-  state.hudDimTimer = window.setTimeout(() => {
-    if (state.isLandscape) {
-      dom.landscapeHud.classList.add('is-dimmed');
-    }
-  }, 4200);
-}
-
-function applyCssLandscapeLayout() {
-  const isAlreadyWide = window.innerWidth > window.innerHeight;
-  dom.videoStage.classList.toggle('is-css-landscape', !isAlreadyWide);
-  dom.videoStage.classList.toggle('is-css-landscape-flat', isAlreadyWide);
-}
-
-async function enterLandscape() {
-  if (state.isLandscape) return;
-  state.isLandscape = true;
-  dom.btnLandscape.classList.add('is-active');
-  dom.landscapeHud.hidden = false;
-  wakeLandscapeHud();
-
-  // Try native fullscreen + landscape orientation lock first (Android Chrome/Edge)
-  let nativeLocked = false;
-  if (
-    dom.videoStage.requestFullscreen &&
-    screen.orientation &&
-    typeof screen.orientation.lock === 'function'
-  ) {
-    try {
-      await dom.videoStage.requestFullscreen();
-      await screen.orientation.lock('landscape');
-      nativeLocked = true;
-    } catch {
-      // iOS WebKit / desktop browsers reject orientation.lock; fall back cleanly to CSS landscape
-      if (document.fullscreenElement === dom.videoStage && window.innerWidth <= window.innerHeight) {
-        try {
-          await document.exitFullscreen();
-        } catch {}
-      }
-    }
-  }
-
-  if (!nativeLocked && document.fullscreenElement !== dom.videoStage) {
-    document.body.classList.add('is-landscape-lock');
-    applyCssLandscapeLayout();
-  }
-}
-
-async function exitLandscape() {
-  if (!state.isLandscape) return;
-  state.isLandscape = false;
-  clearTimeout(state.hudDimTimer);
-  dom.btnLandscape.classList.remove('is-active');
-  dom.landscapeHud.hidden = true;
-  dom.landscapeHud.classList.remove('is-dimmed');
-  document.body.classList.remove('is-landscape-lock');
-  dom.videoStage.classList.remove('is-css-landscape', 'is-css-landscape-flat');
-
-  if (screen.orientation && typeof screen.orientation.unlock === 'function') {
-    try {
-      screen.orientation.unlock();
-    } catch {}
-  }
-  if (document.fullscreenElement === dom.videoStage && document.exitFullscreen) {
-    try {
-      await document.exitFullscreen();
-    } catch {}
-  }
-}
 
 function enterNativeFullscreen() {
   const v = dom.video;
-  if (state.isLandscape) {
-    exitLandscape();
-  }
 
   // Android / Desktop supporting Element.requestFullscreen + landscape lock
   if (
@@ -668,11 +588,52 @@ function enterNativeFullscreen() {
   }
 }
 
-function toggleLandscape() {
-  if (state.isLandscape) {
-    exitLandscape();
-  } else {
-    enterLandscape();
+async function copyShareCodeForShow(showId) {
+  const show = getShowById(showId);
+  if (!show) return;
+  if (player && player.showId === show.id) {
+    player.flushProgress(false);
+  }
+  const latest = getShowById(showId);
+  try {
+    const code = await encodeShareCode(latest);
+    const totalSources = (latest.sources || []).length;
+    const totalEps = getActiveSource(latest).episodes.length;
+    await copyText(
+      code,
+      `已复制《${latest.title}》分享码（${totalSources} 条线路 · ${totalEps} 集 · 含进度）`
+    );
+  } catch (err) {
+    showToast(err.message || '生成分享码失败', 'error');
+  }
+}
+
+async function importFromClipboard() {
+  if (!navigator.clipboard || typeof navigator.clipboard.readText !== 'function') {
+    switchView('import');
+    dom.importEpisodesText.focus();
+    showToast('请长按下方输入框粘贴分享码，再点导入');
+    return;
+  }
+
+  try {
+    const clip = (await navigator.clipboard.readText()).trim();
+    if (!clip) {
+      showToast('剪贴板是空的，请先在浏览器点「复制分享码」', 'error');
+      return;
+    }
+    const parsed = await parseSmartImportInput(clip);
+    if (!parsed) {
+      switchView('import');
+      dom.importEpisodesText.value = clip;
+      showToast('未识别为有效分享码或 M3U8 链接，请检查内容', 'error');
+      return;
+    }
+    handleImportedPayload(parsed);
+  } catch {
+    switchView('import');
+    dom.importEpisodesText.focus();
+    showToast('请长按下方输入框粘贴分享码，再点导入');
   }
 }
 
@@ -686,9 +647,11 @@ function bindEvents() {
     btn.addEventListener('click', () => switchView(btn.dataset.view));
   });
   dom.brandHomeBtn.addEventListener('click', () => switchView('library'));
+  dom.topbarPasteBtn.addEventListener('click', () => importFromClipboard());
   dom.quickImportBtn.addEventListener('click', () => switchView('import'));
 
   // Empty states
+  dom.emptyPasteImportBtn.addEventListener('click', () => importFromClipboard());
   dom.emptyBookmarkletBtn.addEventListener('click', () => switchView('import'));
   dom.emptyDemoBtn.addEventListener('click', () => handleImportedPayload(DEMO_SHOW));
   dom.playerEmptyLibraryBtn.addEventListener('click', () => switchView('library'));
@@ -701,6 +664,13 @@ function bindEvents() {
   });
 
   dom.showsGrid.addEventListener('click', (e) => {
+    const shareBtn = e.target.closest('[data-share-show]');
+    if (shareBtn) {
+      e.stopPropagation();
+      copyShareCodeForShow(shareBtn.dataset.shareShow);
+      return;
+    }
+
     const delBtn = e.target.closest('[data-delete-show]');
     if (delBtn) {
       e.stopPropagation();
@@ -738,42 +708,6 @@ function bindEvents() {
   dom.btnPrevEp.addEventListener('click', () => player.playPrev());
   dom.btnNextEp.addEventListener('click', () => player.playNext());
   dom.btnNativeFs.addEventListener('click', () => enterNativeFullscreen());
-  dom.btnLandscape.addEventListener('click', () => toggleLandscape());
-  dom.hudExitLandscape.addEventListener('click', (e) => {
-    e.stopPropagation();
-    exitLandscape();
-  });
-  dom.hudPrevEp.addEventListener('click', (e) => {
-    e.stopPropagation();
-    wakeLandscapeHud();
-    player.playPrev();
-  });
-  dom.hudNextEp.addEventListener('click', (e) => {
-    e.stopPropagation();
-    wakeLandscapeHud();
-    player.playNext();
-  });
-  dom.hudSpeedBtn.addEventListener('click', (e) => {
-    e.stopPropagation();
-    wakeLandscapeHud();
-    const rate = player.cycleSpeed();
-    showToast(`播放倍速：${rate}x`);
-  });
-  dom.videoStage.addEventListener('pointerdown', () => {
-    if (state.isLandscape) wakeLandscapeHud();
-  });
-
-  window.addEventListener('resize', () => {
-    if (state.isLandscape && document.fullscreenElement !== dom.videoStage) {
-      applyCssLandscapeLayout();
-    }
-  });
-  document.addEventListener('fullscreenchange', () => {
-    if (!document.fullscreenElement && state.isLandscape && !document.body.classList.contains('is-landscape-lock')) {
-      exitLandscape();
-    }
-  });
-
   dom.btnSeekBack.addEventListener('click', () => player.seekBy(-15));
   dom.btnSeekFwd.addEventListener('click', () => player.seekBy(30));
   dom.speedBtn.addEventListener('click', () => {
@@ -816,6 +750,9 @@ function bindEvents() {
     showToast(`已设置：跳过片头 ${intro}s / 片尾 ${outro}s`, 'success');
   });
 
+  dom.btnShareShow.addEventListener('click', () => {
+    if (state.currentShowId) copyShareCodeForShow(state.currentShowId);
+  });
   dom.btnEditShow.addEventListener('click', openEditModal);
   dom.btnReverseOrder.addEventListener('click', () => {
     state.reverseOrder = !state.reverseOrder;
@@ -855,12 +792,6 @@ function bindEvents() {
   document.addEventListener('keydown', (e) => {
     if (state.view !== 'player' || !dom.editModal.hidden) return;
     if (['INPUT', 'TEXTAREA'].includes(document.activeElement?.tagName)) return;
-
-    if (e.key === 'Escape' && state.isLandscape) {
-      e.preventDefault();
-      exitLandscape();
-      return;
-    }
 
     if (e.code === 'Space') {
       e.preventDefault();
@@ -908,7 +839,9 @@ function bindEvents() {
     showToast('已开始下载 .user.js 脚本', 'success');
   });
 
-  // Manual import form
+  // Manual import & share code form
+  dom.btnPasteShareCode.addEventListener('click', () => importFromClipboard());
+
   dom.importDemoBtn.addEventListener('click', () => {
     dom.importTitle.value = DEMO_SHOW.title;
     dom.importSourceName.value = DEMO_SHOW.sources[0].name;
@@ -918,20 +851,24 @@ function bindEvents() {
     showToast('已填入 3 集公开测试源，点下方导入即可体验');
   });
 
-  dom.manualImportForm.addEventListener('submit', (e) => {
+  dom.manualImportForm.addEventListener('submit', async (e) => {
     e.preventDefault();
-    const parsed = parseManualImportText(
-      dom.importEpisodesText.value,
-      dom.importTitle.value,
-      dom.importSourceName.value || '默认线路'
-    );
-    if (!parsed) {
-      showToast('未识别到有效的 http(s) M3U8 链接，请检查格式', 'error');
-      return;
+    try {
+      const parsed = await parseSmartImportInput(
+        dom.importEpisodesText.value,
+        dom.importTitle.value,
+        dom.importSourceName.value || '默认线路'
+      );
+      if (!parsed) {
+        showToast('未识别到有效的分享码或 M3U8 链接，请检查格式', 'error');
+        return;
+      }
+      dom.importEpisodesText.value = '';
+      dom.importTitle.value = '';
+      handleImportedPayload(parsed);
+    } catch (err) {
+      showToast(err.message || '分享码解析失败', 'error');
     }
-    dom.importEpisodesText.value = '';
-    dom.importTitle.value = '';
-    handleImportedPayload(parsed);
   });
 
   // Settings & Gist Sync
@@ -1116,7 +1053,6 @@ async function init() {
       timeReadout: dom.timeReadout,
       saveIndicator: dom.saveIndicator,
       speedBtn: dom.speedBtn,
-      hudSpeedBtn: dom.hudSpeedBtn,
     },
     {
       onStateChange: () => {

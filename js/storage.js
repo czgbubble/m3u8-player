@@ -123,6 +123,21 @@ export function upsertShow(incoming) {
     }
 
     const activeSrc = getActiveSource(existing);
+    if (incoming.progress && typeof incoming.progress === 'object') {
+      existing.progress = existing.progress || {};
+      for (const [epKey, inProg] of Object.entries(incoming.progress)) {
+        const curProg = existing.progress[epKey];
+        if (!curProg || (inProg.updatedAt || 0) > (curProg.updatedAt || 0)) {
+          existing.progress[epKey] = inProg;
+        }
+      }
+      if (Number.isInteger(incoming.currentIndex) && incoming.currentIndex >= 0 && incoming.currentIndex < activeSrc.episodes.length) {
+        existing.lastEpisodeIndex = incoming.currentIndex;
+      }
+    }
+    if (incoming.skipIntro > 0 && !existing.skipIntro) existing.skipIntro = incoming.skipIntro;
+    if (incoming.skipOutro > 0 && !existing.skipOutro) existing.skipOutro = incoming.skipOutro;
+
     if (existing.lastEpisodeIndex >= activeSrc.episodes.length) {
       existing.lastEpisodeIndex = Math.max(0, activeSrc.episodes.length - 1);
     }
@@ -147,9 +162,9 @@ export function upsertShow(incoming) {
     sources: incoming.sources,
     activeSourceIndex: initialSourceIdx,
     lastEpisodeIndex: Math.min(Math.max(0, incoming.currentIndex || 0), Math.max(0, initialEpCount - 1)),
-    progress: {},
-    skipIntro: 0,
-    skipOutro: 0,
+    progress: incoming.progress && typeof incoming.progress === 'object' ? { ...incoming.progress } : {},
+    skipIntro: Number(incoming.skipIntro) || 0,
+    skipOutro: Number(incoming.skipOutro) || 0,
     createdAt: now,
     updatedAt: now,
   };

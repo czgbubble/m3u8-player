@@ -15,7 +15,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600&family=Noto+Sans+SC:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="./styles.css?v=1.2.1">
+  <link rel="stylesheet" href="./styles.css?v=1.3.0">
   <script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.18/dist/hls.min.js" defer></script>
 </head>
 <body>
@@ -27,7 +27,7 @@
           <img src="./icon.svg" alt="" class="brand-icon" width="28" height="28">
           <div class="brand-copy">
             <span class="brand-name">追剧小站</span>
-            <span class="brand-sub" id="app-version-label">M3U8 断点续播 · v1.2.1</span>
+            <span class="brand-sub" id="app-version-label">M3U8 断点续播 · v1.3.0</span>
           </div>
         </button>
 
@@ -47,9 +47,12 @@
         </nav>
 
         <div class="topbar-actions">
+          <button class="btn btn-secondary btn-sm" id="topbar-paste-btn" type="button" title="直接从剪贴板导入分享码">
+            <span>粘贴分享码</span>
+          </button>
           <button class="btn btn-primary btn-sm" id="quick-import-btn" type="button">
             <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg>
-            <span>导入剧集</span>
+            <span>导入</span>
           </button>
         </div>
       </div>
@@ -79,10 +82,11 @@
                 <svg viewBox="0 0 24 24" width="32" height="32" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polygon points="6 3 20 12 6 21 6 3"/></svg>
               </div>
               <h2>还没有正在追的剧</h2>
-              <p>用手机书签在影视页一键导入整部剧，或者直接粘贴 M3U8 片单。下次打开自动接着上次那一秒继续播放。</p>
+              <p>用手机书签在影视页一键导入，或粘贴从浏览器复制的分享码，下次打开自动接着上次那一秒继续播放。</p>
               <div class="empty-actions">
-                <button class="btn btn-primary" id="empty-goto-bookmarklet-btn" type="button">配置手机一键书签</button>
-                <button class="btn btn-secondary" id="empty-load-demo-btn" type="button">加载示例剧集立即体验</button>
+                <button class="btn btn-primary" id="empty-paste-import-btn" type="button">粘贴分享码导入</button>
+                <button class="btn btn-secondary" id="empty-goto-bookmarklet-btn" type="button">配置手机书签</button>
+                <button class="btn btn-ghost" id="empty-load-demo-btn" type="button">示例体验</button>
               </div>
             </div>
           </div>
@@ -125,17 +129,6 @@
                   preload="metadata"
                   referrerpolicy="no-referrer"
                 ></video>
-
-                <!-- Landscape Top HUD -->
-                <div class="landscape-hud" id="landscape-hud" hidden>
-                  <span class="landscape-title" id="landscape-title">正在播放</span>
-                  <div class="landscape-hud-actions">
-                    <button type="button" class="hud-btn" id="hud-prev-ep">上一集</button>
-                    <button type="button" class="hud-btn" id="hud-next-ep">下一集</button>
-                    <button type="button" class="hud-btn" id="hud-speed">1.0x</button>
-                    <button type="button" class="hud-btn hud-btn-exit" id="hud-exit-landscape">退出横屏</button>
-                  </div>
-                </div>
 
                 <!-- Resume Banner Overlay -->
                 <div class="resume-banner" id="resume-banner" hidden>
@@ -198,10 +191,6 @@
                       <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg>
                       <span>全屏</span>
                     </button>
-                    <button type="button" class="chip-btn" id="btn-landscape" title="网页内强制90度横屏（竖屏锁定也能看）">
-                      <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M12 12h.01"/></svg>
-                      <span>旋转横屏</span>
-                    </button>
                     <button type="button" class="chip-btn" id="btn-seek-back" title="后退 15 秒">-15s</button>
                     <button type="button" class="chip-btn" id="btn-seek-fwd" title="快进 30 秒">+30s</button>
                     <button type="button" class="chip-btn" id="btn-speed" title="切换播放倍速">1.0x</button>
@@ -213,6 +202,7 @@
                       <span>自动下一集</span>
                     </label>
                     <button type="button" class="chip-btn" id="btn-skip-config">跳过片头/尾</button>
+                    <button type="button" class="chip-btn" id="btn-share-show" title="复制整部剧分享码（含全集与当前进度）">复制分享码</button>
                     <button type="button" class="chip-btn" id="btn-edit-show">编辑片单</button>
                   </div>
                 </div>
@@ -273,7 +263,7 @@
             <article class="surface-card">
               <div class="card-head">
                 <h2>手机一键导入书签（Bookmarklet）</h2>
-                <span class="tag-badge" id="bookmarklet-version-badge">书签 v1.2.1</span>
+                <span class="tag-badge" id="bookmarklet-version-badge">书签 v1.3.0</span>
               </div>
               <p class="card-desc">把下面这段代码存成浏览器书签。在 <code>ikanbot.com</code> 等网站打开任意剧集播放页后点一下书签，就会自动提取该剧全部集数并跳回这里播放。</p>
 
@@ -320,28 +310,32 @@
               </div>
             </article>
 
-            <!-- Card 2: Manual Paste Import -->
+            <!-- Card 2: Share Code & Manual Paste Import -->
             <article class="surface-card">
               <div class="card-head">
-                <h2>手动粘贴 M3U8 片单</h2>
-                <span class="tag-badge">支持单集 / 全集</span>
+                <h2>分享码 / 手动粘贴导入</h2>
+                <span class="tag-badge">桌面 App 推荐</span>
               </div>
-              <p class="card-desc">支持直接贴单个 <code>.m3u8</code> 链接，或多行 <code>第01集$https://...m3u8</code> 格式，也支持粘贴书签复制的 JSON。</p>
+              <p class="card-desc">在浏览器用书签导入剧后，点「复制分享码」，再回桌面图标点下方按钮一键导入（含全部线路、上百集与当前观看进度）。也支持粘贴 <code>.m3u8</code> 链接或 <code>第01集$链接</code>。</p>
+
+              <div class="bookmarklet-actions-row" style="margin-bottom:14px;">
+                <button type="button" class="btn btn-primary" id="btn-paste-share-code">一键从剪贴板导入分享码</button>
+              </div>
 
               <form id="manual-import-form" class="form-stack">
                 <div class="form-field">
-                  <label for="import-title">剧名 / 影片名</label>
+                  <label for="import-episodes-text">分享码（<code>ZJ:...</code>）或 M3U8 地址列表</label>
+                  <textarea id="import-episodes-text" class="textarea mono-area" rows="6" placeholder="直接粘贴 ZJ:... 分享码（自动识别剧名与全部线路）&#10;&#10;或每行粘贴一集 M3U8：&#10;第01集$https://example.com/ep1.m3u8"></textarea>
+                </div>
+
+                <div class="form-field">
+                  <label for="import-title">剧名 / 影片名（贴分享码时留空即可）</label>
                   <input type="text" id="import-title" class="input" placeholder="例如：三体 / 漫长的季节（留空自动命名）" autocomplete="off">
                 </div>
 
                 <div class="form-field">
                   <label for="import-source-name">线路名称（可选）</label>
                   <input type="text" id="import-source-name" class="input" placeholder="例如：默认线路 / 极速源" autocomplete="off">
-                </div>
-
-                <div class="form-field">
-                  <label for="import-episodes-text">M3U8 地址列表（每行一集）</label>
-                  <textarea id="import-episodes-text" class="textarea mono-area" rows="7" placeholder="支持以下任意格式：&#10;第01集$https://example.com/ep1.m3u8&#10;第02集$https://example.com/ep2.m3u8&#10;&#10;或者每行直接放一个 https://...m3u8 链接"></textarea>
                 </div>
 
                 <div class="form-actions">
@@ -360,7 +354,7 @@
           <div class="section-header">
             <div>
               <h1 id="settings-heading" class="page-title">数据备份与跨设备同步</h1>
-              <p class="page-subtitle">当前版本 v1.2.1 · 数据默认存在当前浏览器本地，支持 GitHub Gist 跨设备同步</p>
+              <p class="page-subtitle">当前版本 v1.3.0 · 数据默认存在当前浏览器本地，支持 GitHub Gist 跨设备同步</p>
             </div>
           </div>
 
@@ -476,6 +470,6 @@
   <!-- Toast Container -->
   <div class="toast-stack" id="toast-stack" aria-live="polite"></div>
 
-  <script type="module" src="./js/app.js?v=1.2.1"></script>
+  <script type="module" src="./js/app.js?v=1.3.0"></script>
 </body>
 </html>
