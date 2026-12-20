@@ -15,7 +15,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600&family=Noto+Sans+SC:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="./styles.css?v=1.3.1">
+  <link rel="stylesheet" href="./styles.css?v=1.3.2">
   <script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.18/dist/hls.min.js" defer></script>
 </head>
 <body>
@@ -27,7 +27,7 @@
           <img src="./icon.svg" alt="" class="brand-icon" width="28" height="28">
           <div class="brand-copy">
             <span class="brand-name">追剧小站</span>
-            <span class="brand-sub" id="app-version-label">M3U8 断点续播 · v1.3.1</span>
+            <span class="brand-sub" id="app-version-label">M3U8 断点续播 · v1.3.2</span>
           </div>
         </button>
 
@@ -263,7 +263,7 @@
             <article class="surface-card">
               <div class="card-head">
                 <h2>手机一键导入书签（Bookmarklet）</h2>
-                <span class="tag-badge" id="bookmarklet-version-badge">书签 v1.3.1</span>
+                <span class="tag-badge" id="bookmarklet-version-badge">书签 v1.3.2</span>
               </div>
               <p class="card-desc">把下面这段代码存成浏览器书签。在 <code>ikanbot.com</code> 等网站打开任意剧集播放页后点一下书签，就会自动提取该剧全部集数并跳回这里播放。</p>
 
@@ -354,7 +354,7 @@
           <div class="section-header">
             <div>
               <h1 id="settings-heading" class="page-title">数据备份与跨设备同步</h1>
-              <p class="page-subtitle">当前版本 v1.3.1 · 数据默认存在当前浏览器本地，支持 GitHub Gist 跨设备同步</p>
+              <p class="page-subtitle">当前版本 v1.3.2 · 数据默认存在当前浏览器本地，支持 GitHub Gist 跨设备同步</p>
             </div>
           </div>
 
@@ -464,6 +464,26 @@
     </div>
   </div>
 
+  <!-- Share Code Fallback Modal -->
+  <div class="modal-backdrop" id="share-modal" hidden>
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="share-modal-title">
+      <div class="modal-head">
+        <h3 id="share-modal-title">复制剧集分享码</h3>
+        <button type="button" class="icon-close-btn" id="share-modal-close" aria-label="关闭">✕</button>
+      </div>
+      <div class="form-stack">
+        <div class="form-field">
+          <label for="share-modal-input" id="share-modal-desc">点击下方按钮复制到剪贴板，去桌面图标里粘贴即可</label>
+          <textarea id="share-modal-input" class="textarea mono-area" rows="4" readonly></textarea>
+        </div>
+        <div class="form-actions">
+          <button type="button" class="btn btn-primary" id="share-modal-copy-btn">点此复制分享码</button>
+          <button type="button" class="btn btn-ghost" id="share-modal-cancel">关闭</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- Edit Show Modal -->
   <div class="modal-backdrop" id="edit-modal" hidden>
     <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="edit-modal-title">
@@ -491,6 +511,6 @@
   <!-- Toast Container -->
   <div class="toast-stack" id="toast-stack" aria-live="polite"></div>
 
-  <script type="module" src="./js/app.js?v=1.3.1"></script>
+  <script type="module" src="./js/app.js?v=1.3.2"></script>
 </body>
 </html>

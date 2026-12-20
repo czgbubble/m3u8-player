@@ -2,15 +2,15 @@
  * Main UI controller for 追剧小站 (M3U8 Drama Player).
  */
 
-import { buildBookmarkletCode, buildUserscriptCode } from './bookmarklet.js?v=1.3.1';
+import { buildBookmarkletCode, buildUserscriptCode } from './bookmarklet.js?v=1.3.2';
 import {
   encodeShareCode,
   normalizeIncomingPayload,
   parseManualImportText,
   parseSmartImportInput,
   readImportFromLocation,
-} from './codec.js?v=1.3.1';
-import { DramaPlayer } from './player.js?v=1.3.1';
+} from './codec.js?v=1.3.2';
+import { DramaPlayer } from './player.js?v=1.3.2';
 import {
   clearAllData,
   deleteShow,
@@ -27,7 +27,7 @@ import {
   saveSettings,
   updateShow,
   upsertShow,
-} from './storage.js?v=1.3.1';
+} from './storage.js?v=1.3.2';
 
 const DEMO_SHOW = {
   title: '演示剧集 · 多集断点续播体验',
@@ -166,6 +166,14 @@ const dom = {
   pasteModalForm: $('paste-modal-form'),
   pasteModalInput: $('paste-modal-input'),
 
+  // Share Code Fallback Modal
+  shareModal: $('share-modal'),
+  shareModalClose: $('share-modal-close'),
+  shareModalCancel: $('share-modal-cancel'),
+  shareModalDesc: $('share-modal-desc'),
+  shareModalInput: $('share-modal-input'),
+  shareModalCopyBtn: $('share-modal-copy-btn'),
+
   // Edit Modal
   editModal: $('edit-modal'),
   editModalClose: $('edit-modal-close'),
@@ -192,27 +200,40 @@ function showToast(message, type = 'info') {
   }, 2800);
 }
 
-async function copyText(text, successMsg = '已复制到剪贴板') {
+async function copyText(text, successMsg = '已复制到剪贴板', silentError = false) {
   try {
-    await navigator.clipboard.writeText(text);
-    showToast(successMsg, 'success');
-    return true;
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+      await navigator.clipboard.writeText(text);
+      showToast(successMsg, 'success');
+      return true;
+    }
   } catch {
+    // Fall through to execCommand fallback
+  }
+
+  try {
     const ta = document.createElement('textarea');
     ta.value = text;
-    ta.style.position = 'fixed';
-    ta.style.opacity = '0';
+    ta.setAttribute('readonly', '');
+    ta.style.cssText = 'position:fixed;left:-9999px;top:0;opacity:0;';
     document.body.appendChild(ta);
+    ta.focus();
     ta.select();
+    ta.setSelectionRange(0, text.length);
     const ok = document.execCommand('copy');
     ta.remove();
     if (ok) {
       showToast(successMsg, 'success');
       return true;
     }
-    showToast('复制失败，请手动全选文本框复制', 'error');
-    return false;
+  } catch {
+    // Fall through
   }
+
+  if (!silentError) {
+    showToast('复制失败，请手动全选文本框复制', 'error');
+  }
+  return false;
 }
 
 function switchView(nextView) {
@@ -596,6 +617,22 @@ function enterNativeFullscreen() {
   }
 }
 
+function openShareModal(code, summaryText) {
+  dom.shareModalDesc.textContent = summaryText;
+  dom.shareModalInput.value = code;
+  dom.shareModal.hidden = false;
+  window.setTimeout(() => {
+    dom.shareModalInput.focus();
+    dom.shareModalInput.select();
+    dom.shareModalInput.setSelectionRange(0, code.length);
+  }, 60);
+}
+
+function closeShareModal() {
+  dom.shareModal.hidden = true;
+  dom.shareModalInput.value = '';
+}
+
 async function copyShareCodeForShow(showId) {
   const show = getShowById(showId);
   if (!show) return;
@@ -603,14 +640,37 @@ async function copyShareCodeForShow(showId) {
     player.flushProgress(false);
   }
   const latest = getShowById(showId);
+  const totalSources = (latest.sources || []).length;
+  const totalEps = getActiveSource(latest).episodes.length;
+  const successMsg = `已复制《${latest.title}》分享码（${totalSources} 条线路 · ${totalEps} 集 · 含进度）`;
+
+  const codePromise = encodeShareCode(latest);
+
+  // iOS Safari & Chrome preserve user-gesture clipboard permission when ClipboardItem receives a Promise synchronously
+  if (
+    navigator.clipboard &&
+    typeof navigator.clipboard.write === 'function' &&
+    typeof window.ClipboardItem === 'function'
+  ) {
+    try {
+      const blobPromise = codePromise.then((code) => new Blob([code], { type: 'text/plain' }));
+      await navigator.clipboard.write([new window.ClipboardItem({ 'text/plain': blobPromise })]);
+      showToast(successMsg, 'success');
+      return;
+    } catch {
+      // Fall through to writeText / fallback modal
+    }
+  }
+
   try {
-    const code = await encodeShareCode(latest);
-    const totalSources = (latest.sources || []).length;
-    const totalEps = getActiveSource(latest).episodes.length;
-    await copyText(
-      code,
-      `已复制《${latest.title}》分享码（${totalSources} 条线路 · ${totalEps} 集 · 含进度）`
-    );
+    const code = await codePromise;
+    const copied = await copyText(code, successMsg, true);
+    if (!copied) {
+      openShareModal(
+        code,
+        `《${latest.title}》（${totalSources} 条线路 · ${totalEps} 集）：点下方按钮复制，再切到桌面图标粘贴即可`
+      );
+    }
   } catch (err) {
     showToast(err.message || '生成分享码失败', 'error');
   }
@@ -1017,6 +1077,17 @@ function bindEvents() {
   dom.pasteModalForm.addEventListener('submit', (e) => {
     e.preventDefault();
     submitPasteModalText(dom.pasteModalInput.value);
+  });
+
+  // Share Code Fallback Modal
+  dom.shareModalClose.addEventListener('click', closeShareModal);
+  dom.shareModalCancel.addEventListener('click', closeShareModal);
+  dom.shareModal.addEventListener('click', (e) => {
+    if (e.target === dom.shareModal) closeShareModal();
+  });
+  dom.shareModalCopyBtn.addEventListener('click', async () => {
+    const ok = await copyText(dom.shareModalInput.value, '分享码已复制到剪贴板！');
+    if (ok) closeShareModal();
   });
 
   // Edit Show Modal

@@ -72,7 +72,7 @@ function extractorSource(PLAYER_URL) {
       return img ? (img.currentSrc || img.src || '') : '';
     };
 
-    toast('正在提取全集 M3U8 (v1.3.1)...');
+    toast('正在提取全集 M3U8 (v1.3.2)...');
 
     // Collect currently playing m3u8 URLs first so we can auto-match active line & episode
     const playingUrls = [];
