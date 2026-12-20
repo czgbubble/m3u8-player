@@ -66,11 +66,7 @@ export async function decodePayload(token) {
   return JSON.parse(new TextDecoder().decode(bytes));
 }
 
-/**
- * Encode a stored show (including all lines, episodes, and playback progress)
- * into a compact `ZJ:...` share code for easy clipboard transfer to PWA or another device.
- */
-export async function encodeShareCode(show) {
+function buildShareObject(show) {
   if (!show || !Array.isArray(show.sources) || show.sources.length === 0) {
     throw new Error('当前剧集没有可分享的线路数据');
   }
@@ -105,7 +101,24 @@ export async function encodeShareCode(show) {
       compact.pr = progOut;
     }
   }
+  return compact;
+}
 
+/**
+ * 100% synchronous Share Code encoder (`ZJ:j:...`) so iOS Chrome/Safari
+ * can call navigator.clipboard.writeText() immediately inside the tap gesture.
+ */
+export function encodeShareCodeSync(show) {
+  const compact = buildShareObject(show);
+  const jsonBytes = new TextEncoder().encode(JSON.stringify(compact));
+  return 'ZJ:j:' + bytesToBase64Url(jsonBytes);
+}
+
+/**
+ * Compressed async Share Code encoder (`ZJ:z:...`).
+ */
+export async function encodeShareCode(show) {
+  const compact = buildShareObject(show);
   const token = await encodePayload(compact);
   return 'ZJ:' + token;
 }

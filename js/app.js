@@ -2,15 +2,15 @@
  * Main UI controller for 追剧小站 (M3U8 Drama Player).
  */
 
-import { buildBookmarkletCode, buildUserscriptCode } from './bookmarklet.js?v=1.3.2';
+import { buildBookmarkletCode, buildUserscriptCode } from './bookmarklet.js?v=1.3.3';
 import {
-  encodeShareCode,
+  encodeShareCodeSync,
   normalizeIncomingPayload,
   parseManualImportText,
   parseSmartImportInput,
   readImportFromLocation,
-} from './codec.js?v=1.3.2';
-import { DramaPlayer } from './player.js?v=1.3.2';
+} from './codec.js?v=1.3.3';
+import { DramaPlayer } from './player.js?v=1.3.3';
 import {
   clearAllData,
   deleteShow,
@@ -27,7 +27,7 @@ import {
   saveSettings,
   updateShow,
   upsertShow,
-} from './storage.js?v=1.3.2';
+} from './storage.js?v=1.3.3';
 
 const DEMO_SHOW = {
   title: '演示剧集 · 多集断点续播体验',
@@ -633,7 +633,7 @@ function closeShareModal() {
   dom.shareModalInput.value = '';
 }
 
-async function copyShareCodeForShow(showId) {
+function copyShareCodeForShow(showId) {
   const show = getShowById(showId);
   if (!show) return;
   if (player && player.showId === show.id) {
@@ -644,36 +644,34 @@ async function copyShareCodeForShow(showId) {
   const totalEps = getActiveSource(latest).episodes.length;
   const successMsg = `已复制《${latest.title}》分享码（${totalSources} 条线路 · ${totalEps} 集 · 含进度）`;
 
-  const codePromise = encodeShareCode(latest);
-
-  // iOS Safari & Chrome preserve user-gesture clipboard permission when ClipboardItem receives a Promise synchronously
-  if (
-    navigator.clipboard &&
-    typeof navigator.clipboard.write === 'function' &&
-    typeof window.ClipboardItem === 'function'
-  ) {
-    try {
-      const blobPromise = codePromise.then((code) => new Blob([code], { type: 'text/plain' }));
-      await navigator.clipboard.write([new window.ClipboardItem({ 'text/plain': blobPromise })]);
-      showToast(successMsg, 'success');
-      return;
-    } catch {
-      // Fall through to writeText / fallback modal
-    }
-  }
-
+  let code = '';
   try {
-    const code = await codePromise;
-    const copied = await copyText(code, successMsg, true);
-    if (!copied) {
-      openShareModal(
-        code,
-        `《${latest.title}》（${totalSources} 条线路 · ${totalEps} 集）：点下方按钮复制，再切到桌面图标粘贴即可`
-      );
-    }
+    code = encodeShareCodeSync(latest);
   } catch (err) {
     showToast(err.message || '生成分享码失败', 'error');
+    return;
   }
+
+  // Call clipboard.writeText synchronously on the exact click tick (same path as Bookmarklet copy, proven on iOS Chrome)
+  if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+    navigator.clipboard
+      .writeText(code)
+      .then(() => {
+        showToast(successMsg, 'success');
+      })
+      .catch(() => {
+        openShareModal(
+          code,
+          `《${latest.title}》（${totalSources} 条线路 · ${totalEps} 集）：点下方按钮复制，或长按文本框全选拷贝`
+        );
+      });
+    return;
+  }
+
+  openShareModal(
+    code,
+    `《${latest.title}》（${totalSources} 条线路 · ${totalEps} 集）：点下方按钮复制，或长按文本框全选拷贝`
+  );
 }
 
 function openPasteModal(prefill = '') {
