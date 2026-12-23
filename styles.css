@@ -771,12 +771,12 @@ body.is-landscape-lock .view-section {
 }
 
 .hud-btn {
-  background: rgba(24, 27, 35, 0.78);
-  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(24, 27, 35, 0.8);
+  border: 1px solid rgba(255, 255, 255, 0.2);
   color: #f4f5f7;
-  padding: 5px 10px;
+  padding: 7px 12px;
   border-radius: 999px;
-  font-size: 0.78rem;
+  font-size: 0.82rem;
   font-weight: 600;
   cursor: pointer;
   backdrop-filter: blur(8px);
@@ -792,6 +792,63 @@ body.is-landscape-lock .view-section {
   background: rgba(245, 158, 11, 0.24);
   border-color: rgba(245, 158, 11, 0.58);
   color: #fbbf24;
+}
+
+.landscape-seek-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 15;
+  pointer-events: none;
+  transition: opacity 260ms ease;
+}
+
+.landscape-seek-layer.is-dimmed {
+  opacity: 0;
+}
+
+.seek-fab {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 68px;
+  height: 68px;
+  border-radius: 50%;
+  background: rgba(15, 17, 23, 0.68);
+  border: 1.5px solid rgba(255, 255, 255, 0.24);
+  color: #f4f5f7;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  font-family: var(--font-mono);
+  font-size: 0.8rem;
+  font-weight: 700;
+  cursor: pointer;
+  pointer-events: auto;
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  transition: transform 120ms ease, background 150ms ease, border-color 150ms ease;
+}
+
+.landscape-seek-layer.is-dimmed .seek-fab {
+  pointer-events: none;
+}
+
+.seek-fab:active {
+  transform: translateY(-50%) scale(0.92);
+  background: rgba(245, 158, 11, 0.28);
+  border-color: rgba(245, 158, 11, 0.68);
+  color: #fbbf24;
+}
+
+.seek-fab-left {
+  left: max(68px, calc(env(safe-area-inset-top) + 16px));
+}
+
+.seek-fab-right {
+  right: max(48px, calc(env(safe-area-inset-bottom) + 16px));
 }
 
 .show-card-actions {
