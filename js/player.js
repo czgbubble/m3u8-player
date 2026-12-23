@@ -11,7 +11,7 @@ import {
   markEpisodeWatched,
   recordProgress,
   saveSettings,
-} from './storage.js?v=1.4.2';
+} from './storage.js?v=1.4.3';
 
 const SPEED_OPTIONS = [0.75, 1, 1.25, 1.5, 2];
 

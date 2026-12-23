@@ -2,15 +2,15 @@
  * Main UI controller for 追剧小站 (M3U8 Drama Player).
  */
 
-import { buildBookmarkletCode, buildUserscriptCode } from './bookmarklet.js?v=1.4.2';
+import { buildBookmarkletCode, buildUserscriptCode } from './bookmarklet.js?v=1.4.3';
 import {
   encodeShareCodeSync,
   normalizeIncomingPayload,
   parseManualImportText,
   parseSmartImportInput,
   readImportFromLocation,
-} from './codec.js?v=1.4.2';
-import { DramaPlayer } from './player.js?v=1.4.2';
+} from './codec.js?v=1.4.3';
+import { DramaPlayer } from './player.js?v=1.4.3';
 import {
   clearAllData,
   deleteShow,
@@ -27,7 +27,7 @@ import {
   saveSettings,
   updateShow,
   upsertShow,
-} from './storage.js?v=1.4.2';
+} from './storage.js?v=1.4.3';
 
 const DEMO_SHOW = {
   title: '演示剧集 · 多集断点续播体验',
@@ -100,9 +100,6 @@ const dom = {
   hudNextEp: $('hud-next-ep'),
   hudSpeedBtn: $('hud-speed'),
   hudExitLandscape: $('hud-exit-landscape'),
-  landscapeSeekLayer: $('landscape-seek-layer'),
-  hudSeekBack: $('hud-seek-back'),
-  hudSeekFwd: $('hud-seek-fwd'),
   resumeBanner: $('resume-banner'),
   resumeBannerText: $('resume-banner-text'),
   resumeRestartBtn: $('resume-restart-btn'),
@@ -598,14 +595,12 @@ function closeEditModal() {
 function wakeLandscapeHud() {
   if (!state.isLandscape) return;
   dom.landscapeHud.classList.remove('is-dimmed');
-  dom.landscapeSeekLayer.classList.remove('is-dimmed');
   clearTimeout(state.hudDimTimer);
   state.hudDimTimer = window.setTimeout(() => {
     if (state.isLandscape) {
       dom.landscapeHud.classList.add('is-dimmed');
-      dom.landscapeSeekLayer.classList.add('is-dimmed');
     }
-  }, 4500);
+  }, 4000);
 }
 
 function applyCssLandscapeLayout() {
@@ -629,7 +624,6 @@ async function enterLandscape() {
   state.savedScrollY = window.scrollY || 0;
   dom.btnLandscape.classList.add('is-active');
   dom.landscapeHud.hidden = false;
-  dom.landscapeSeekLayer.hidden = false;
   wakeLandscapeHud();
 
   let nativeLocked = false;
@@ -665,8 +659,6 @@ async function exitLandscape() {
   dom.btnLandscape.classList.remove('is-active');
   dom.landscapeHud.hidden = true;
   dom.landscapeHud.classList.remove('is-dimmed');
-  dom.landscapeSeekLayer.hidden = true;
-  dom.landscapeSeekLayer.classList.remove('is-dimmed');
   document.documentElement.classList.remove('is-landscape-lock');
   document.body.classList.remove('is-landscape-lock');
   dom.videoStage.classList.remove('is-css-landscape', 'is-css-landscape-flat');
@@ -954,16 +946,6 @@ function bindEvents() {
     wakeLandscapeHud();
     const rate = player.cycleSpeed();
     showToast(`播放倍速：${rate}x`);
-  });
-  dom.hudSeekBack.addEventListener('click', (e) => {
-    e.stopPropagation();
-    wakeLandscapeHud();
-    player.seekBy(-15);
-  });
-  dom.hudSeekFwd.addEventListener('click', (e) => {
-    e.stopPropagation();
-    wakeLandscapeHud();
-    player.seekBy(15);
   });
   dom.videoStage.addEventListener('pointerdown', () => {
     if (state.isLandscape) wakeLandscapeHud();
