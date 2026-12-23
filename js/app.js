@@ -2,15 +2,15 @@
  * Main UI controller for 追剧小站 (M3U8 Drama Player).
  */
 
-import { buildBookmarkletCode, buildUserscriptCode } from './bookmarklet.js?v=1.4.0';
+import { buildBookmarkletCode, buildUserscriptCode } from './bookmarklet.js?v=1.4.1';
 import {
   encodeShareCodeSync,
   normalizeIncomingPayload,
   parseManualImportText,
   parseSmartImportInput,
   readImportFromLocation,
-} from './codec.js?v=1.4.0';
-import { DramaPlayer } from './player.js?v=1.4.0';
+} from './codec.js?v=1.4.1';
+import { DramaPlayer } from './player.js?v=1.4.1';
 import {
   clearAllData,
   deleteShow,
@@ -27,7 +27,7 @@ import {
   saveSettings,
   updateShow,
   upsertShow,
-} from './storage.js?v=1.4.0';
+} from './storage.js?v=1.4.1';
 
 const DEMO_SHOW = {
   title: '演示剧集 · 多集断点续播体验',
@@ -604,9 +604,18 @@ function wakeLandscapeHud() {
 }
 
 function applyCssLandscapeLayout() {
-  const isAlreadyWide = window.innerWidth > window.innerHeight;
+  const w = window.innerWidth;
+  const h = window.innerHeight;
+  const isAlreadyWide = w > h;
   dom.videoStage.classList.toggle('is-css-landscape', !isAlreadyWide);
   dom.videoStage.classList.toggle('is-css-landscape-flat', isAlreadyWide);
+  if (!isAlreadyWide) {
+    dom.videoStage.style.width = `${h}px`;
+    dom.videoStage.style.height = `${w}px`;
+  } else {
+    dom.videoStage.style.width = '';
+    dom.videoStage.style.height = '';
+  }
 }
 
 async function enterLandscape() {
@@ -653,6 +662,8 @@ async function exitLandscape() {
   document.documentElement.classList.remove('is-landscape-lock');
   document.body.classList.remove('is-landscape-lock');
   dom.videoStage.classList.remove('is-css-landscape', 'is-css-landscape-flat');
+  dom.videoStage.style.width = '';
+  dom.videoStage.style.height = '';
 
   if (screen.orientation && typeof screen.orientation.unlock === 'function') {
     try {

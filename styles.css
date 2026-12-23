@@ -704,15 +704,15 @@ body.is-landscape-lock .view-section {
   position: fixed;
   top: 50%;
   left: 50%;
-  width: 100vh;
-  width: 100lvh;
-  height: 100vw;
+  width: 100dvh;
   height: 100dvw;
   aspect-ratio: auto;
   transform: translate(-50%, -50%) rotate(90deg);
   z-index: 9999;
   border-radius: 0 !important;
   background: #000;
+  /* Keep native video controls & progress bar completely inside iPhone notch/status bar & home-bar safe areas */
+  padding: 6px max(38px, env(safe-area-inset-bottom)) 14px max(58px, env(safe-area-inset-top));
 }
 
 .video-stage.is-css-landscape-flat,
@@ -722,7 +722,7 @@ body.is-landscape-lock .view-section {
   width: 100vw;
   width: 100dvw;
   height: 100vh;
-  height: 100lvh;
+  height: 100dvh;
   aspect-ratio: auto;
   transform: none;
   z-index: 9999;
@@ -740,7 +740,7 @@ body.is-landscape-lock .view-section {
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding: 12px max(18px, env(safe-area-inset-bottom)) 16px max(18px, env(safe-area-inset-top));
+  padding: 12px max(38px, env(safe-area-inset-bottom)) 16px max(58px, env(safe-area-inset-top));
   background: linear-gradient(180deg, rgba(0, 0, 0, 0.82) 0%, rgba(0, 0, 0, 0) 100%);
   transition: opacity 260ms ease;
 }
